@@ -1,0 +1,467 @@
+@file:OptIn(ExperimentalAtomicApi::class, ExperimentalSerializationApi::class)
+
+package fr.ryder.benoit.scoreshot
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Log
+import androidx.annotation.VisibleForTesting
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingData
+import androidx.room3.Room
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.asFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.forEach
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.encodeToStream
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import org.opencv.core.Mat
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.attribute.FileTime
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.concurrent.atomics.AtomicReference
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.io.path.deleteIfExists
+import kotlin.io.path.getLastModifiedTime
+import kotlin.io.path.nameWithoutExtension
+import kotlin.time.Clock
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+
+
+typealias PlayerScoreValues = Map<String, ScoreValue?>
+typealias MutablePlayerScoreValues = MutableMap<String, ScoreValue?>
+typealias PersistentPlayerScoreValues = PersistentMap<String, ScoreValue?>
+
+
+@Serializable(ScoreValueSerializer::class)
+sealed interface ScoreValue
+
+@Serializable
+data class StringScoreValue(val value: String) : ScoreValue {
+    override fun toString(): String = value
+}
+
+@Serializable
+data class IntScoreValue(val value: Int) : ScoreValue {
+    override fun toString(): String = value.toString()
+}
+
+object ScoreValueSerializer : KSerializer<ScoreValue> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("ScoreValue", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: ScoreValue) {
+        require(encoder is JsonEncoder)
+
+        val element = when (value) {
+            is StringScoreValue -> JsonPrimitive(value.value)
+            is IntScoreValue -> JsonPrimitive(value.value)
+        }
+        encoder.encodeJsonElement(element)
+    }
+
+    override fun deserialize(decoder: Decoder): ScoreValue {
+        require(decoder is JsonDecoder)
+
+        val primitive = decoder.decodeJsonElement().jsonPrimitive
+        return when {
+            primitive.isString -> StringScoreValue(primitive.content)
+            primitive.intOrNull != null -> IntScoreValue(primitive.int)
+            else -> throw SerializationException("Unexpected value type")
+        }
+    }
+}
+
+
+/**
+ * Manage scores (database entries, warped image, ...)
+ */
+object ScoreManager {
+    private lateinit var imagesDir: File
+    private lateinit var db: ScoreDatabase
+    private lateinit var prefsRepo: UserPreferencesRepository
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val pendingInitialScoreJobs = ConcurrentHashMap<Long, Deferred<PlayerScoreValues>>()
+
+    /**
+     * Last time images have been removed automatically
+     */
+    private var lastAutoImagesRemoval = Instant.DISTANT_PAST
+    /**
+     * Delay between auto image removals
+     *
+     * The delay is big, but is not persisted if application restarts.
+     */
+    private val autoImagesRemovalDelay = 1.hours
+
+    /**
+     * Keep the last image, to avoid reloading it (1 is enough, no need for an LRU cache)
+     */
+    private var lastImage = AtomicReference<Pair<Long, Bitmap>?>(null)
+
+    /**
+     * Initialize the manager
+     */
+    fun initialize(context: Context, prefsRepo: UserPreferencesRepository) {
+        imagesDir = context.getDir("score_images", Context.MODE_PRIVATE)
+        db = Room.databaseBuilder<ScoreDatabase>(context, "scores.db").build()
+        this.prefsRepo = prefsRepo
+    }
+
+    @VisibleForTesting
+    fun testSetup(context: Context): ScoreDatabase {
+        imagesDir = context.getDir("score_images", Context.MODE_PRIVATE)
+        db = Room.inMemoryDatabaseBuilder<ScoreDatabase>(context)
+            // Allows queries on the main thread for testing convenience
+            .allowMainThreadQueries()
+            .build()
+		return db
+    }
+
+    @VisibleForTesting
+    fun testTeardown() {
+        db.close()
+    }
+
+    /**
+     * Get recent validated scores, without detailed score values
+     */
+    fun listRecent(): Flow<PagingData<RecentScoreInfo>> {
+        return Pager(
+            config = PagingConfig(
+                pageSize = 20,
+                initialLoadSize = 60,
+                enablePlaceholders = false
+            ),
+            pagingSourceFactory = { db.dao.pagedRecentScores() },
+        ).flow
+    }
+
+    /**
+     * Streams a specific table cursor into a clean JSON array file.
+     * Must be called from a background thread (e.g., Dispatchers.IO)
+     */
+    suspend fun exportScoresToJson(stream: OutputStream): Unit = withContext(Dispatchers.IO) {
+        val json = Json
+        stream.write("[".toByteArray(Charsets.UTF_8))
+        var firstItem = true
+        db.dao.getValidatedScoresFlow().collect { scores ->
+            scores.forEach { score ->
+                if (firstItem) {
+                    firstItem = false
+                } else {
+                    stream.write(",".toByteArray(Charsets.UTF_8))
+                }
+                json.encodeToStream(score, stream)
+            }
+        }
+        stream.write("]".toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * Get score data
+     */
+    suspend fun getScore(id: Long): Score? {
+        return db.dao.getScore(id)
+    }
+
+    /**
+     * Get score values, initialize and save them if needed
+     *
+     * Attempt to initialize score values if they are not yet available on `score`.
+     * This method knows about score values being initialized in background.
+     */
+    suspend fun getInitializedScoreValues(score: Score, image: Bitmap?): PlayerScoreValues {
+        // If the score exist, score values job should have been started.
+        // If it does not exist and score values are not initialized, it means it has been interrupted.
+        // It's possible but unlikely, so don't worry if it takes more time
+        if (image == null || score.values.isNotEmpty()) {
+            return score.values
+        }
+
+        // A race is technically possible here, but we assume no concurrent call to start a new job.
+        // Even if it happens, it will just compute values two times for nothing but not corrupt the state.
+        val job = pendingInitialScoreJobs[score.id] ?: run {
+            if (score.screen != null && score.playerIndex != null) {
+                val screen = GameManager.screens[score.screen] ?: error("Screen not found: ${score.screen}")
+                startInitialScoreJob(score.id, bitmapToMat(image), screen, score.playerIndex)
+            } else {
+                null
+            }
+        }
+        return job?.await() ?: score.values
+    }
+
+    /**
+     * Return true if a score matching the given game and instant already exists
+     */
+    suspend fun existsAtTime(game: String, playedAt: Instant): Boolean {
+        return db.dao.existsAtTime(game, playedAt)
+    }
+
+    /**
+     * Insert a new pending score, save its image, return its ID
+     */
+    suspend fun insertPending(playedAt: Instant, screen: GameScreen, playerIndex: Int, scoreValues: PlayerScoreValues, image: Bitmap): Long {
+        Log.i(TAG, "Insert new pending score")
+        require(playerIndex >= 0 && playerIndex < screen.playerCount) { "Invalid player index ${playerIndex} for screen ${screen.id}" }
+        val score = Score(
+            id = 0,
+            playedAt = playedAt,
+            game = screen.game.id,
+            score = scoreFromValues(scoreValues),
+            stage = stageFromValues(scoreValues),
+            values = scoreValues,
+            validated = false,
+            exported = false,
+            screen = screen.id,
+            playerIndex = playerIndex,
+        )
+        val id = db.dao.insertScore(score)
+        storeImageAsync(id, image)
+        return id
+    }
+
+    /**
+     * Update a score values, and values derived from it
+     */
+    suspend fun updateScoreValues(id: Long, scoreValues: PlayerScoreValues) {
+        Log.i(TAG, "Update values of score ${id}")
+        val data = UpdateScoreValuesData(
+            id = id,
+            score = scoreFromValues(scoreValues),
+            stage = stageFromValues(scoreValues),
+            values = scoreValues,
+        )
+        db.dao.updateScoreValues(data)
+    }
+
+    /**
+     * Update screen and player index of a score (usually a pending one)
+     */
+    suspend fun updateScoreScreenAndPlayer(id: Long, screen: GameScreen?, playerIndex: Int?) {
+        // Note: method assume that screen is correct
+        Log.i(TAG, "Update screen and player of score ${id}")
+        val data = UpdateScoreScreenAndPlayerData(
+            id = id,
+            screen = screen?.id,
+            playerIndex = playerIndex,
+        )
+        db.dao.updateScoreScreenAndPlayer(data)
+    }
+
+    /**
+     * Validate a pending score, remove old images
+     */
+    suspend fun validatePending(id: Long) {
+        Log.i(TAG, "Validate pending score ${id}")
+        autoRemoveImages()
+        db.dao.validateScore(id)
+    }
+
+    /**
+     * Delete a score
+     */
+    suspend fun deleteScore(id: Long) {
+        Log.i(TAG, "Delete score ${id}")
+        imageFile(id).delete()
+        db.dao.deleteScore(id)
+    }
+
+    /**
+     * Get score image, use or update cache if relevant
+     */
+    suspend fun loadImage(id: Long): Bitmap? {
+        // Check if already in cache
+        lastImage.load()?.takeIf { it.first == id }?.let { return it.second }
+
+        val bitmap = withContext(Dispatchers.IO) {
+            try {
+                FileInputStream(imageFile(id)).use {
+                    return@withContext BitmapFactory.decodeStream(it)
+                }
+            } catch (e: FileNotFoundException) {
+                Log.w(TAG, "Score image not found")
+                return@withContext null
+            }
+        }
+        if (bitmap != null) {
+            lastImage.store(id to bitmap)
+        }
+        return bitmap
+    }
+
+    /**
+     * Remove images of validated scores older than the given duration
+     *
+     * Return the number of removed files.
+     */
+    suspend fun removeOldValidatedImages(removeBefore: Instant): Int {
+        Log.i(TAG, "Removing validated images older than ${removeBefore}")
+        val limit = FileTime.fromMillis(removeBefore.toEpochMilliseconds())
+        var removed = 0
+        withContext(Dispatchers.IO) {
+            // Note: this will also remove garbage files
+            Files.newDirectoryStream(imagesDir.toPath()).asSequence()
+                .filter { it.getLastModifiedTime() < limit }
+                .asFlow()
+                .filter { path ->
+                    // If format is invalid, remove the file
+                    path.nameWithoutExtension.toLongOrNull()?.let { db.dao.isValidated(it) } ?: true
+                }
+                .onEach {
+                    if (it.deleteIfExists()) {
+                        Log.d(TAG, "Removed image file ${it}")
+                        removed += 1
+                    }
+                }
+                .collect()
+        }
+        Log.i(TAG, "Removed images: ${removed}")
+        return removed
+    }
+
+    /**
+     * Call removeOldValidatedImages for automatic removal
+     */
+    suspend fun autoRemoveImages() {
+        val now = Clock.System.now()
+        if (now < lastAutoImagesRemoval + autoImagesRemovalDelay) {
+            Log.i(TAG, "Start auto images removal")
+            removeOldValidatedImages(now - prefsRepo.getPrefs().screenshotCleanupMinAgeDays.days)
+            lastAutoImagesRemoval = now
+        }
+    }
+
+    /**
+     * Save score image in background, and keep it in cache
+     *
+     * The image is saved in background but is still available
+     */
+    private suspend fun storeImageAsync(id: Long, bitmap: Bitmap) {
+        lastImage.store(id to bitmap)
+        Log.i(TAG, "Save warped image to 'warped/${id}.png' in background")
+        withContext(Dispatchers.IO) {
+            FileOutputStream(imageFile(id)).use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 0, it)
+            }
+            Log.d(TAG, "Warped image 'warped/${id}.png' saved")
+        }
+    }
+
+    private fun imageFile(id: Long): File {
+        return File(imagesDir, "${id}.png")
+    }
+
+    /**
+     * Return score from player score values
+     */
+    private fun scoreFromValues(scoreValues: PlayerScoreValues): Int? {
+        return (scoreValues["score"] as? IntScoreValue)?.value
+    }
+
+    /**
+     * Return stage from player score values
+     */
+    private fun stageFromValues(scoreValues: PlayerScoreValues): String? {
+        return (scoreValues["stage"] as? StringScoreValue)?.value
+    }
+
+    /**
+     * Process an image, insert a pending score on success and return its ID
+     */
+    suspend fun insertPendingScoreFromImage(bitmap: Bitmap, screen: GameScreen, playerIndex: Int, playedAt: Instant): Result<Long> {
+        return withContext(Dispatchers.Default) {
+            val image = bitmapToMat(bitmap)
+            val processingStartTime = System.currentTimeMillis()
+            Log.i(TAG, "Processing picture ${image.width()}x${image.height()}")
+
+            try {
+                // Note: returned features are cached, they don't need to be remembered
+                Log.d(TAG, "Loading picture features")
+                val features = GameManager.loadScreenImageFeatures(screen.featuresId)
+                val warped = findAndWarp(image, features) ?: return@withContext Result.failure(
+                    Exception("Failed to find reference screen in picture")
+                )
+
+                val warpedBitmap = matToBitmap(warped)
+
+                val processingEndTime = System.currentTimeMillis()
+                Log.i(TAG, "Processing picture completed in ${processingEndTime - processingStartTime}ms")
+
+                // Insert empty `scoreValues` and collect initial values in background.
+                // Note: this waits for the insertion to be complete before navigating
+                val id = ScoreManager.insertPending(playedAt, screen, playerIndex, mapOf(), warpedBitmap)
+                @Suppress("DeferredResultUnused")
+                startInitialScoreJob(id, warped, screen, playerIndex)
+
+                return@withContext Result.success(id)
+
+            } catch (e: Exception) {
+                return@withContext Result.failure(e)
+            }
+        }
+    }
+
+    /**
+     * Add job to collect initial score values
+     */
+    private fun startInitialScoreJob(scoreId: Long, mat: Mat, screen: GameScreen, playerIndex: Int): Deferred<PlayerScoreValues> {
+        Log.i(TAG, "Start background job to initialize values of score ${scoreId}")
+        require(playerIndex >= 0 && playerIndex < screen.playerCount) {
+            "Invalid player index ${playerIndex} for screen ${screen}"
+        }
+        val newJob = scope.async(Dispatchers.Default) {
+            val scoreValues = screen.collectInitialPlayerScoreValues(mat, playerIndex)
+            Log.d(TAG, "Initial values of score ${scoreId} collected, now save them")
+            updateScoreValues(scoreId, scoreValues)
+            Log.i(TAG, "Intial values of score ${scoreId} collected and saved")
+            scoreValues
+        }
+        pendingInitialScoreJobs[scoreId] = newJob
+        newJob.invokeOnCompletion {
+            @Suppress("DeferredResultUnused")
+            pendingInitialScoreJobs.remove(scoreId, newJob)
+        }
+        return newJob
+    }
+}
+

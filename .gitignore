@@ -1,0 +1,16 @@
+/.editorconfig
+*.iml
+/.idea
+.gradle
+/.kotlin
+/local.properties
+/build
+/captures
+.externalNativeBuild
+.cxx
+
+/app/src/main/assets/games
+/app/src/androidTest/assets
+/app/release
+
+/data

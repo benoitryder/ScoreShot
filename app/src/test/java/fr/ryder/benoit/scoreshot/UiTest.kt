@@ -1,0 +1,315 @@
+package fr.ryder.benoit.scoreshot
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import fr.ryder.benoit.scoreshot.ui.EditScoreRoute
+import fr.ryder.benoit.scoreshot.ui.MainContent
+import fr.ryder.benoit.scoreshot.ui.ScoreListRoute
+import fr.ryder.benoit.scoreshot.ui.testMainNavigator
+import junit.framework.TestCase.assertEquals
+import junit.framework.TestCase.assertNotNull
+import junit.framework.TestCase.assertNull
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+import kotlin.time.Clock
+import kotlin.time.Instant
+
+
+@AndroidEntryPoint
+class HiltTestActivity : ComponentActivity()
+
+
+@HiltAndroidTest
+@RunWith(RobolectricTestRunner::class)
+@Config(application = HiltTestApplication::class)
+class UiTest {
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<HiltTestActivity>()
+
+    private lateinit var database: ScoreDatabase
+    private lateinit var dao: ScoreDao
+
+    private val defaultGames: List<Game> = listOf(
+        Game(
+            id = "dummy",
+            fullName = "Dummy Game",
+            shortName = "DMY",
+            props = mapOf(
+                "magic" to GameProp("Magic", "int", true),
+            ),
+            details = listOf("magic"),
+            screens = listOf("dummy.screen"),
+        ),
+    )
+
+    private val defaultScreens: List<GameScreen> = listOf(
+        GameScreen(
+            id = "dummy.screen",
+            name = "Dummy Screen",
+            gameId = "dummy",
+            featuresId = "dummy",
+            playerCount = 1,
+            props = mapOf(
+                "level" to GameProp("Level", "int", true),
+                "name" to GameProp("Name", "str", true),
+            ),
+            elements = listOf(),
+        ),
+    )
+
+    @Before
+    fun init() {
+        hiltRule.inject()
+    }
+
+    @Before
+    fun setup() {
+        ShadowLog.stream = System.out
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        GameManager.testSetup(context, defaultGames, defaultScreens)
+        val db = ScoreManager.testSetup(context)
+        dao = db.dao
+    }
+
+    @After
+    fun teardown() {
+        ScoreManager.testTeardown()
+        GameManager.testTeardown()
+    }
+
+    @Test
+    fun testScoreList_selection() {
+        val ids = runBlocking {
+            listOf(
+                dao.insertScore(dummyScore(stage = "STAGE 0")),
+                dao.insertScore(dummyScore(stage = "STAGE 1")),
+                dao.insertScore(dummyScore(stage = "STAGE 2", validated = false)),
+                dao.insertScore(dummyScore(stage = "STAGE 3", validated = false)),
+            )
+        }
+
+        val navigator = testMainNavigator()
+        navigator.navigate(ScoreListRoute)
+
+        composeRule.setContent {
+            MainContent(navigator = navigator)
+        }
+
+        val topBarDelete = composeRule.onNode(hasContentDescription("Delete") and hasAnyAncestor(hasTestTag("TopAppBar")))
+
+        // Get list items
+        val items = (1..ids.size).map {
+            composeRule.onNodeWithText("STAGE ${it - 1}")
+        }
+
+        // Initial checks
+        items.forEach { it.assertIsDisplayed() }
+        topBarDelete.assertIsNotDisplayed()
+        //XXX Use a semantics to check selected items
+
+        // Select one item
+        items[1].performTouchInput { longClick() }
+        // Selection is active, delete icon is present
+        topBarDelete.assertIsDisplayed()
+
+        // Select another item, with a normal click
+        items[3].performClick()
+        topBarDelete.assertIsDisplayed()
+
+        // Unselect first item
+        items[1].performClick()
+        topBarDelete.assertIsDisplayed()
+
+        // Unselect second item, selection is over
+        items[3].performClick()
+        topBarDelete.assertIsNotDisplayed()
+    }
+
+    @Test
+    fun testScoreList_selectionDeletion() {
+        // Insert some scores
+        val ids = runBlocking {
+            listOf(
+                dao.insertScore(dummyScore(stage = "STAGE 0")),
+                dao.insertScore(dummyScore(stage = "STAGE 1", validated = false)),
+                dao.insertScore(dummyScore(stage = "STAGE 2", validated = false)),
+                dao.insertScore(dummyScore(stage = "STAGE 3")),
+                dao.insertScore(dummyScore(stage = "STAGE 4")),
+            )
+        }
+
+        val navigator = testMainNavigator()
+        navigator.navigate(ScoreListRoute)
+
+        composeRule.setContent {
+            MainContent(navigator = navigator)
+        }
+
+        val topBarDelete = composeRule.onNode(hasContentDescription("Delete") and hasAnyAncestor(hasTestTag("TopAppBar")))
+        val confirmDeletion = composeRule.onNode(hasText("Delete") and hasAnyAncestor(isDialog()))
+        val cancelDeletion = composeRule.onNode(hasText("Cancel") and hasAnyAncestor(isDialog()))
+
+        // Get list items
+        val items = (1..ids.size).map {
+            composeRule.onNodeWithText("STAGE ${it - 1}")
+        }
+
+        // Initial checks
+        items.forEach { it.assertIsDisplayed() }
+        topBarDelete.assertIsNotDisplayed()
+
+        // Select one item
+        items[1].performTouchInput { longClick() }
+        // Click on "delete", but cancel the deletion
+        topBarDelete.performClick()
+        cancelDeletion.performClick()
+        runBlocking { assertNotNull(dao.getScore(ids[1])) }
+
+        // Select another item
+        items[3].performClick()
+        // Delete both items
+        topBarDelete.performClick()
+        confirmDeletion.performClick()
+        // Screen has been refreshed
+        items[0].assertIsDisplayed()
+        items[1].assertIsNotDisplayed()
+        items[2].assertIsDisplayed()
+        items[3].assertIsNotDisplayed()
+        items[4].assertIsDisplayed()
+        // Check deletion
+        runBlocking {
+            assertNotNull(dao.getScore(ids[0]))
+            assertNull(dao.getScore(ids[1]))
+            assertNotNull(dao.getScore(ids[2]))
+            assertNull(dao.getScore(ids[3]))
+            assertNotNull(dao.getScore(ids[4]))
+        }
+
+        // Delete a single item
+        items[4].performTouchInput { longClick() }
+        topBarDelete.performClick()
+        confirmDeletion.performClick()
+        // Screen has been refreshed
+        items[0].assertIsDisplayed()
+        items[1].assertIsNotDisplayed()
+        items[2].assertIsDisplayed()
+        items[3].assertIsNotDisplayed()
+        items[4].assertIsNotDisplayed()
+        // Check deletion
+        runBlocking {
+            assertNotNull(dao.getScore(ids[0]))
+            assertNull(dao.getScore(ids[1]))
+            assertNotNull(dao.getScore(ids[2]))
+            assertNull(dao.getScore(ids[3]))
+            assertNull(dao.getScore(ids[4]))
+        }
+    }
+
+    @Test
+    fun testScoreList_selectionEdit() {
+        // Insert some scores
+        val itemIds = runBlocking {
+            listOf(
+                dao.insertScore(dummyScore(stage = "STAGE 0")),
+                dao.insertScore(dummyScore(stage = "STAGE 1", validated = false)),
+                dao.insertScore(dummyScore(stage = "STAGE 2", validated = false)),
+                dao.insertScore(dummyScore(stage = "STAGE 3")),
+                dao.insertScore(dummyScore(stage = "STAGE 4")),
+            )
+        }
+
+        val navigator = testMainNavigator()
+        navigator.navigate(ScoreListRoute)
+
+        composeRule.setContent {
+            MainContent(navigator = navigator)
+        }
+
+        val editScreenFillLater = composeRule.onNode(hasContentDescription("Fill later"))
+
+        // Get list items
+        val itemMatchers = (1..itemIds.size).map { hasText("STAGE ${it - 1}") }
+        val itemNodes = itemMatchers.map { composeRule.onNode(it) }
+
+        // Initial checks
+        itemNodes.forEach { it.assertIsDisplayed() }
+
+        // Select three item
+        itemNodes[4].performTouchInput { longClick() }
+        itemNodes[2].performClick()
+        itemNodes[1].performClick()
+        // Edit them by clicking on one of the "Edit" buttons
+        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[2])).performClick()
+
+        // Check that we go through the 3 screens, in click order
+        assertEquals(EditScoreRoute(itemIds[4]), navigator.currentRoute())
+        editScreenFillLater.performClick()
+        assertEquals(EditScoreRoute(itemIds[2]), navigator.currentRoute())
+        editScreenFillLater.performClick()
+        assertEquals(EditScoreRoute(itemIds[1]), navigator.currentRoute())
+        editScreenFillLater.performClick()
+        // Back to score list
+        assertEquals(ScoreListRoute, navigator.currentRoute())
+
+        // Select two items
+        itemNodes[1].performTouchInput { longClick() }
+        itemNodes[3].performClick()
+        // Edit another one
+        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[4])).performClick()
+
+        // Check that we edit the clicked screen
+        assertEquals(EditScoreRoute(itemIds[4]), navigator.currentRoute())
+    }
+}
+
+
+private fun dummyScore(
+    playedAt: String? = null,
+    game: String = "dummy",
+    score: Int? = 100_000,
+    stage: String? = "Some Stage",
+    values: PlayerScoreValues = mapOf(),
+    validated: Boolean = true,
+    exported: Boolean = false,
+    screen: String? = "dummy.screen",
+    playerIndex: Int? = 1,
+): Score = Score(
+    id = 0,
+    playedAt = if (playedAt == null) Clock.System.now() else Instant.parse(playedAt),
+    game = game,
+    score = score,
+    stage = stage,
+    values = values,
+    validated = validated,
+    exported = exported,
+    screen = screen,
+    playerIndex = playerIndex,
+)

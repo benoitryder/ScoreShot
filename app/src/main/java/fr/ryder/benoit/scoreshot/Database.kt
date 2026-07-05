@@ -1,0 +1,148 @@
+package fr.ryder.benoit.scoreshot
+
+import androidx.paging.PagingSource
+import androidx.room3.ColumnTypeConverter
+import androidx.room3.ColumnTypeConverters
+import androidx.room3.Dao
+import androidx.room3.DaoReturnTypeConverters
+import androidx.room3.Database
+import androidx.room3.Entity
+import androidx.room3.Index
+import androidx.room3.Insert
+import androidx.room3.PrimaryKey
+import androidx.room3.Query
+import androidx.room3.RoomDatabase
+import androidx.room3.Update
+import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+
+
+/**
+ * Validated score data
+ */
+@Entity(
+    indices = [
+        Index(value = ["playedAt"]),
+        Index(value = ["game", "stage", "score"]),
+    ],
+)
+@ColumnTypeConverters(Converters::class)
+data class Score(
+    @PrimaryKey(autoGenerate = true) val id: Long,
+    val playedAt: Instant,
+    val game: String,  // Game ID
+    val score: Int?,  // Score value
+    val stage: String?,  // Values on which scores are grouped (1 highscore per stage)
+    val values: PlayerScoreValues,
+    val validated: Boolean,
+    val exported: Boolean,
+    val screen: String?,  // Note: should match `game`
+    val playerIndex: Int?,
+)
+
+@ColumnTypeConverters(Converters::class)
+data class RecentScoreInfo(
+    val id: Long,
+    val playedAt: Instant,
+    val game: String,
+    val score: Int?,
+    val stage: String?,
+    // Note: for now, values are only used for `title`
+    // This is a bit overkill but performance should be fine
+    val values: PlayerScoreValues,
+    val validated: Boolean,
+)
+
+@ColumnTypeConverters(Converters::class)
+data class UpdateScoreScreenAndPlayerData(
+    val id: Long,
+    val screen: String?,
+    val playerIndex: Int?,
+)
+
+@ColumnTypeConverters(Converters::class)
+data class UpdateScoreValuesData(
+    val id: Long,
+    val score: Int?,
+    val stage: String?,
+    val values: PlayerScoreValues,
+)
+
+@Serializable
+@ColumnTypeConverters(Converters::class)
+data class ValidatedScore(
+    val playedAt: Instant,
+    val game: String,
+    val values: PlayerScoreValues,
+)
+
+
+@Dao
+@DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
+interface ScoreDao {
+    @Query("SELECT id, playedAt, game, score, stage, `values`, validated FROM Score ORDER BY playedAt DESC")
+    fun pagedRecentScores(): PagingSource<Int, RecentScoreInfo>
+
+    @Query("SELECT * FROM Score WHERE id = :id")
+    suspend fun getScore(id: Long): Score?
+
+    @Query("SELECT playedAt, game, `values` FROM Score WHERE validated = 1 ORDER BY playedAt")
+    fun getValidatedScoresFlow(): Flow<List<ValidatedScore>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM Score WHERE game = :game AND playedAt = :playedAt)")
+    suspend fun existsAtTime(game: String, playedAt: Instant): Boolean
+
+    @Query("SELECT validated FROM Score WHERE id = :id")
+    suspend fun isValidated(id: Long): Boolean
+
+    @Insert
+    suspend fun insertScore(score: Score): Long
+
+    @Update(entity = Score::class)
+    suspend fun updateScoreScreenAndPlayer(data: UpdateScoreScreenAndPlayerData)
+
+    @Update(entity = Score::class)
+    suspend fun updateScoreValues(data: UpdateScoreValuesData)
+
+    @Query("UPDATE Score SET validated = 1 WHERE id = :id")
+    suspend fun validateScore(id: Long)
+
+    @Query("DELETE FROM Score WHERE id = :id")
+    suspend fun deleteScore(id: Long)
+}
+
+
+@Database(entities = [Score::class], version = 2)
+@ColumnTypeConverters(Converters::class)
+abstract class ScoreDatabase : RoomDatabase() {
+    abstract val dao: ScoreDao
+}
+
+
+object Converters {
+    private val scoreJson: Json = Json { explicitNulls = true }
+
+    @ColumnTypeConverter
+    fun timestampToInstant(value: Long?): Instant? {
+        return value?.let { Instant.fromEpochSeconds(it) }
+    }
+
+    @ColumnTypeConverter
+    fun instantToTimestamp(instant: Instant?): Long? {
+        return instant?.epochSeconds
+    }
+
+    @ColumnTypeConverter
+    fun parsePlayerScoreValues(value: String?): PlayerScoreValues? {
+        return value?.let { scoreJson.decodeFromString<PlayerScoreValues>(value) }
+    }
+
+    @ColumnTypeConverter
+    fun serializePlayerScoreValues(values: PlayerScoreValues?): String? {
+        return values?.let { scoreJson.encodeToString(values) }
+    }
+}
