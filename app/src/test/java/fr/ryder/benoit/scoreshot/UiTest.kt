@@ -298,7 +298,7 @@ private fun dummyScore(
     stage: String? = "Some Stage",
     values: PlayerScoreValues = mapOf(),
     validated: Boolean = true,
-    exported: Boolean = false,
+    favorite: Boolean = false,
     screen: String? = "dummy.screen",
     playerIndex: Int? = 1,
 ): Score = Score(
@@ -309,7 +309,7 @@ private fun dummyScore(
     stage = stage,
     values = values,
     validated = validated,
-    exported = exported,
+    favorite = favorite,
     screen = screen,
     playerIndex = playerIndex,
 )

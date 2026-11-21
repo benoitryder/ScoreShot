@@ -1,11 +1,14 @@
 package fr.ryder.benoit.scoreshot
 
 import androidx.paging.PagingSource
+import androidx.room3.AutoMigration
+import androidx.room3.ColumnInfo
 import androidx.room3.ColumnTypeConverter
 import androidx.room3.ColumnTypeConverters
 import androidx.room3.Dao
 import androidx.room3.DaoReturnTypeConverters
 import androidx.room3.Database
+import androidx.room3.DeleteColumn
 import androidx.room3.Entity
 import androidx.room3.Index
 import androidx.room3.Insert
@@ -13,6 +16,7 @@ import androidx.room3.PrimaryKey
 import androidx.room3.Query
 import androidx.room3.RoomDatabase
 import androidx.room3.Update
+import androidx.room3.migration.AutoMigrationSpec
 import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
@@ -39,7 +43,8 @@ data class Score(
     val stage: String?,  // Values on which scores are grouped (1 highscore per stage)
     val values: PlayerScoreValues,
     val validated: Boolean,
-    val exported: Boolean,
+    @ColumnInfo(defaultValue = "0")
+    val favorite: Boolean,
     val screen: String?,  // Note: should match `game`
     val playerIndex: Int?,
 )
@@ -116,10 +121,18 @@ interface ScoreDao {
 }
 
 
-@Database(entities = [Score::class], version = 2)
+@Database(
+    entities = [Score::class],
+    version = 3,
+    exportSchema = true,
+    autoMigrations = [AutoMigration(from = 2, to = 3, spec = ScoreDatabase.MigrationSpec2To3::class)],
+)
 @ColumnTypeConverters(Converters::class)
 abstract class ScoreDatabase : RoomDatabase() {
     abstract val dao: ScoreDao
+
+    @DeleteColumn(tableName = "Score", columnName = "exported")
+    class MigrationSpec2To3 : AutoMigrationSpec
 }
 
 

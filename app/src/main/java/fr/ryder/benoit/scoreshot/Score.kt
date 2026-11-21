@@ -251,7 +251,7 @@ object ScoreManager {
             stage = stageFromValues(scoreValues),
             values = scoreValues,
             validated = false,
-            exported = false,
+            favorite = false,
             screen = screen.id,
             playerIndex = playerIndex,
         )
