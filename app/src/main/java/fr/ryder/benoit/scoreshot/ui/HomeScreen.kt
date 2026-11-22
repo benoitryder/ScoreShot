@@ -90,33 +90,6 @@ fun HomeScreen(
     val pendingCount by produceState(0) { value = ScoreManager.pendingCount() }
     var isNavigating by remember { mutableStateOf(false) }
 
-    val pickExportFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri == null) {
-            // Picker closed/aborted
-            Log.i(TAG, "Empty URI (export aborted)")
-            return@rememberLauncherForActivityResult
-        }
-
-        fun onExportError(message: String, e: Throwable? = null) {
-            Log.e(TAG, message, e)
-            scope.launch { snackbar.showSnackbar(message) }
-        }
-
-        Log.d(TAG, "Export scores to ${uri}")
-        scope.launch(Dispatchers.IO) {
-            val outputStream = context.contentResolver.openOutputStream(uri)
-            outputStream.use {
-                if (it == null) {
-                    onExportError("Failed to open file")
-                    return@launch
-                } else {
-                    ScoreManager.exportScoresToJson(it)
-                }
-            }
-            Log.e(TAG, "Export complete")
-        }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -157,11 +130,9 @@ fun HomeScreen(
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
         FilledTonalButton(
-            onClick = {
-                pickExportFileLauncher.launch("scoreshot-export.json")
-            },
+            onClick = dropUnlessResumed { navigator.navigate(ExportScoresRoute) },
         ) {
-            Text("Export scores as JSON")
+            Text("Export scores")
         }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))

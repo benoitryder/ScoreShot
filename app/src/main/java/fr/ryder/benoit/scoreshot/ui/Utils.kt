@@ -146,6 +146,5 @@ fun <T> SelectionListItem(
             }
         }
     }
-    HorizontalDivider()
 }
 

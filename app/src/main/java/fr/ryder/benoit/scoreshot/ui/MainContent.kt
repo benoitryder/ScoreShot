@@ -154,6 +154,12 @@ fun MainContent(
                     setUiState,
                 )
             }
+            is ExportScoresRoute -> NavEntry(key) {
+                ExportScoresScreen(
+                    setUiState,
+                    snackbarHostState,
+                )
+            }
         }
     }
 

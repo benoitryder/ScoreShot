@@ -18,7 +18,6 @@ import androidx.room3.RoomDatabase
 import androidx.room3.Update
 import androidx.room3.migration.AutoMigrationSpec
 import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
-import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.time.ExperimentalTime
@@ -83,6 +82,9 @@ data class ValidatedScore(
     val playedAt: Instant,
     val game: String,
     val values: PlayerScoreValues,
+    val favorite: Boolean,
+    val screen: String?,
+    val playerIndex: Int?,
 )
 
 
@@ -95,9 +97,6 @@ interface ScoreDao {
     @Query("SELECT * FROM Score WHERE id = :id")
     suspend fun getScore(id: Long): Score?
 
-    @Query("SELECT playedAt, game, `values` FROM Score WHERE validated = 1 ORDER BY playedAt")
-    fun getValidatedScoresFlow(): Flow<List<ValidatedScore>>
-
     @Query("SELECT EXISTS(SELECT 1 FROM Score WHERE game = :game AND playedAt = :playedAt)")
     suspend fun existsAtTime(game: String, playedAt: Instant): Boolean
 
@@ -109,6 +108,33 @@ interface ScoreDao {
 
     @Query("SELECT id FROM Score WHERE validated = 0 ORDER BY playedAt")
     suspend fun pendingIds(): List<Long>
+
+    @Query("SELECT MIN(playedAt) FROM Score WHERE validated = 0")
+    suspend fun firstPendingDate(): Instant?
+
+    // Note: end is exclusive, required to filter on `firstPendingDate()`
+    @Query("""
+        SELECT playedAt, game, `values`, favorite, screen, playerIndex FROM Score
+        WHERE validated = 1
+          AND (:game IS NULL OR game = :game)
+          AND (:filterScreens = 0 OR screen IN (:screens))
+          AND (:begin IS NULL OR playedAt >= :begin)
+          AND (:end IS NULL OR playedAt < :end)
+        ORDER BY playedAt
+    """)
+    fun filteredValidatedScores(game: String?, screens: List<String>, begin: Instant?, end: Instant?, filterScreens: Boolean = screens.isNotEmpty()): List<ValidatedScore>
+
+    // Note: end is exclusive, required to filter on `firstPendingDate()`
+    @Query("""
+        SELECT COUNT(*) FROM Score
+        WHERE validated = 1
+          AND (:game IS NULL OR game = :game)
+          AND (:filterScreens = 0 OR screen IN (:screens))
+          AND (:begin IS NULL OR playedAt >= :begin)
+          AND (:end IS NULL OR playedAt < :end)
+        ORDER BY playedAt
+    """)
+    suspend fun filteredValidatedScoresCount(game: String?, screens: List<String>, begin: Instant?, end: Instant?, filterScreens: Boolean = screens.isNotEmpty()): Int
 
     @Insert
     suspend fun insertScore(score: Score): Long

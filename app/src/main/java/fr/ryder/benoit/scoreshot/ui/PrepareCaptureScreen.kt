@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,6 +91,7 @@ fun PrepareCaptureScreen(
                 }
             },
         )
+        HorizontalDivider()
 
         if (selectedGame != null) {
             SelectionListItem(
@@ -103,6 +105,7 @@ fun PrepareCaptureScreen(
                     }
                 },
             )
+            HorizontalDivider()
         }
 
         if (selectedScreen != null) {
@@ -118,6 +121,7 @@ fun PrepareCaptureScreen(
                         }
                     },
                 )
+                HorizontalDivider()
             }
         }
 

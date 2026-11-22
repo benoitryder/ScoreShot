@@ -19,12 +19,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.forEach
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -48,7 +45,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
-import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
@@ -59,11 +55,8 @@ import kotlin.io.path.deleteIfExists
 import kotlin.io.path.getLastModifiedTime
 import kotlin.io.path.nameWithoutExtension
 import kotlin.time.Clock
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
 
@@ -175,23 +168,36 @@ object ScoreManager {
         ).flow
     }
 
+    data class ExportFilter(
+        val game: String?,
+        val screens: List<String>,  // Not filtered if empty
+        val begin: Instant?,
+        val upToPending: Boolean,
+    ) {
+        suspend fun end(): Instant? {
+            return if (upToPending) db.dao.firstPendingDate() else null
+        }
+    }
+
     /**
      * Streams a specific table cursor into a clean JSON array file.
      * Must be called from a background thread (e.g., Dispatchers.IO)
      */
-    suspend fun exportScoresToJson(stream: OutputStream): Unit = withContext(Dispatchers.IO) {
+    suspend fun exportScoresToJson(stream: OutputStream, filter: ExportFilter): Unit = withContext(Dispatchers.IO) {
         val json = Json
         stream.write("[".toByteArray(Charsets.UTF_8))
         var firstItem = true
-        db.dao.getValidatedScoresFlow().collect { scores ->
-            scores.forEach { score ->
-                if (firstItem) {
-                    firstItem = false
-                } else {
-                    stream.write(",".toByteArray(Charsets.UTF_8))
-                }
-                json.encodeToStream(score, stream)
+        //XXX values are not iterated on but collected all at once.
+        // Alternative is to use pagination under the hood.
+        // Current behavior should be fine for actual use cases.
+        val scores = db.dao.filteredValidatedScores(filter.game, filter.screens, filter.begin, filter.end())
+        for (score in scores) {
+            if (firstItem) {
+                firstItem = false
+            } else {
+                stream.write(",".toByteArray(Charsets.UTF_8))
             }
+            json.encodeToStream(score, stream)
         }
         stream.write("]".toByteArray(Charsets.UTF_8))
     }
@@ -249,6 +255,13 @@ object ScoreManager {
      */
     suspend fun pendingIds(): List<Long> {
         return db.dao.pendingIds()
+    }
+
+    /**
+     * Return validated scores matching filters
+     */
+    suspend fun filteredValidatedScoresCount(filter: ExportFilter): Int {
+        return db.dao.filteredValidatedScoresCount(filter.game, filter.screens, filter.begin, filter.end())
     }
 
     /**
