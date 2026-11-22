@@ -145,6 +145,9 @@ interface ScoreDao {
     @Update(entity = Score::class)
     suspend fun updateScoreValues(data: UpdateScoreValuesData)
 
+    @Query("UPDATE Score SET favorite = :favorite WHERE id = :id")
+    suspend fun updateScoreFavorite(id: Long, favorite: Boolean)
+
     @Query("UPDATE Score SET validated = 1 WHERE id = :id")
     suspend fun validateScore(id: Long)
 

@@ -316,6 +316,14 @@ object ScoreManager {
     }
 
     /**
+     * Update favorite status of a score
+     */
+    suspend fun updateScoreFavorite(id: Long, favorite: Boolean) {
+        Log.i(TAG, "Change favorite state of ${id} to ${favorite}")
+        db.dao.updateScoreFavorite(id, favorite)
+    }
+
+    /**
      * Validate a pending score, remove old images
      */
     suspend fun validatePending(id: Long) {

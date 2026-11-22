@@ -27,12 +27,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
@@ -86,10 +88,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -146,6 +146,8 @@ data class EditScoreUiState(
 sealed interface EditScoreScoreState {
     data object Loading : EditScoreScoreState
 
+    // Note: some values are "copied" from `score` which is constant.
+    // The local state is assumed in sync with the database.
     data class Content(
         val score: Score,
         val scoreValues: PersistentPlayerScoreValues,
@@ -153,6 +155,7 @@ sealed interface EditScoreScoreState {
         val game: Game,
         val screen: GameScreen?,
         val playerIndex: Int?,
+        val favorite: Boolean,
         val image: Bitmap?,
     ) : EditScoreScoreState
 
@@ -216,6 +219,7 @@ class EditScoreViewModel @AssistedInject constructor(
                     game = game,
                     screen = screen,
                     playerIndex = playerIndex,
+                    favorite = score.favorite,
                     image = null,
                 )
             } catch (e: Exception) {
@@ -362,6 +366,16 @@ class EditScoreViewModel @AssistedInject constructor(
         }
     }
 
+    fun toggleFavorite() {
+        (_scoreState.value as? ScoreStateContent)?.let { state ->
+            viewModelScope.launch(Dispatchers.Default) {
+                val newFavorite = !state.favorite
+                _scoreState.update { state.copy(favorite = newFavorite) }
+                ScoreManager.updateScoreFavorite(scoreId, newFavorite)
+            }
+        }
+    }
+
     fun showDeleteDialog() {
         // Note: it should be possible to delete a score not fully loaded
         // But it easier to implement this way, and safer (not risk to update/save after deletion)
@@ -473,14 +487,16 @@ fun EditScoreScreen(
                             }
                         }
 
-                        // Delete then go back
-                        IconButton(onClick = { viewModel.showDeleteDialog() }) {
-                            Icon(Icons.Outlined.Delete, contentDescription = "Delete")
+                        // Toggle favorite
+                        IconButton(onClick = { viewModel.toggleFavorite() }) {
+                            val icon = if (state?.favorite == true) Icons.Default.Star else Icons.Outlined.StarBorder
+                            Icon(icon, contentDescription = "Favorite")
                         }
                     }
                 }
             },
             topActions = {
+                // Save photo (if available)
                 if (viewModel.photoEntry != null) {
                     IconButton(
                         enabled = !uiState.photoSaved,
@@ -496,6 +512,11 @@ fun EditScoreScreen(
                     ) {
                         Icon(Icons.Default.Save, contentDescription = "Save photo")
                     }
+                }
+
+                // Delete then go back
+                IconButton(onClick = { viewModel.showDeleteDialog() }) {
+                    Icon(Icons.Outlined.Delete, contentDescription = "Delete")
                 }
             },
         ))

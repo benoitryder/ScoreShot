@@ -300,6 +300,37 @@ class UiTest {
     }
 
     @Test
+    fun testEditScore_toggleFavorite() {
+        val item1 = runBlocking { dao.insertScore(dummyScore(score = 1, favorite = false)) }
+        val item2 = runBlocking { dao.insertScore(dummyScore(score = 2, favorite = true)) }
+
+        val navigator = testMainNavigator()
+
+        composeRule.setContent {
+            MainContent(navigator = navigator)
+        }
+        val toggleFavorite = composeRule.onNode(hasContentDescription("Favorite"))
+
+        fun isFavorite(scoreId: Long): Boolean? = runBlocking { dao.getScore(scoreId)?.favorite }
+
+        // Check non favorite item
+        navigator.navigate(EditScoreRoute(item1))
+        assertEquals(false, isFavorite(item1))
+        toggleFavorite.performClick()
+        assertEquals(true, isFavorite(item1))
+        toggleFavorite.performClick()
+        assertEquals(false, isFavorite(item1))
+
+        // Already favorite item
+        navigator.navigate(EditScoreRoute(item2))
+        assertEquals(true, isFavorite(item2))
+        toggleFavorite.performClick()
+        assertEquals(false, isFavorite(item2))
+        toggleFavorite.performClick()
+        assertEquals(true, isFavorite(item2))
+    }
+
+    @Test
     fun testHome_editPending() {
         val navigator = testMainNavigator()
         navigator.navigate(HomeRoute)
