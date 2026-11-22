@@ -158,6 +158,32 @@ class ImageFeatures(
 
 
 /**
+ * Configuration values for image processing
+ */
+private data class ImageProcessingConf(
+    /**
+     * Scaling applied to input pictures, to compute their features
+     */
+    val pictureSiftScale: Float = 0.3f,
+    /**
+     * Minimum width of rescaled input pictures, to compute their features
+     */
+    val pictureMinSiftWidth: Int = 1080,
+    /**
+     * Scaling applied to input pictures, to get the warped picture size
+     */
+    val pictureWarpScale: Float = 0.7f,
+    /**
+     * Maximum width of warped picture
+     */
+    val pictureMaxWarpWidth: Int = 1080,
+)
+
+// Keep it a variable in case it's made configurable
+private val imageProcessingConf = ImageProcessingConf()
+
+
+/**
  * Find a screen in picture, return homography matrix
  */
 fun findReferenceHomography(reference: ImageFeatures, picture: ImageFeatures): Mat? {
@@ -233,8 +259,7 @@ fun rescaleHomography(homography: Mat, refScale: Double, picScale: Double) {
  * Provided image is rescaled using `GameManager.conf`.
  */
 fun findAndWarp(image: Mat, features: ImageFeatures): Mat? {
-    //TODO Conf should not be specific to GameManager
-    val conf = GameManager.conf
+    val conf = imageProcessingConf
 
     val siftWidth = (image.width() * conf.pictureSiftScale).coerceAtLeast(conf.pictureMinSiftWidth.toFloat())
     val siftScale = (siftWidth / image.width()).toDouble()
@@ -308,7 +333,6 @@ fun matToBitmap(mat: Mat, fromBgr: Boolean = true): Bitmap {
 }
 
 
-//TODO Check if it can be used reasonably
 /**
  * Convert a camera image into an OpenCV matrix
  */
@@ -399,7 +423,7 @@ fun yuvImageProxyToYMat(image: ImageProxy): Mat {
 
     val mat = Mat(height, width, CvType.CV_8UC1)
 
-    //XXX In our case, we always have `rowStride == width`
+    // Note: in our case, we always have `rowStride == width`
     if (rowStride == width) {
         // Fast path: no row padding
         val data = ByteArray(width * height)

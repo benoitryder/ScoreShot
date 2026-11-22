@@ -448,7 +448,6 @@ fun EditScoreScreen(
                             } else {
                                 state.screen.getMergedGameProps()
                             }
-                            //TODO Does it make sense for screen's game values to be optional?
                             gameProps.all { (key, value) -> value.optional || state.scoreValues[key] != null }
                         } ?: false
 
@@ -834,7 +833,7 @@ private fun ScoreValueField(
     val initialText = value?.toString() ?: ""
     val currentInitialText by rememberUpdatedState(initialText)
 
-    //TODO Use a different warning marker?
+    //XXX Use a different warning marker?
     val isError = (!gameProp.optional && value == null) || hasWarning
 
     if (choices == null) {
@@ -901,7 +900,6 @@ private fun ScoreValueField(
                 readOnly = true,
                 singleLine = true,
                 onValueChange = {
-                    //XXX Can it be called?
                     onChange(if (it.isEmpty()) null else StringScoreValue(it))
                 },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },

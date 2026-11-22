@@ -143,7 +143,6 @@ class UiTest {
         // Initial checks
         items.forEach { it.assertIsDisplayed() }
         topBarDelete.assertIsNotDisplayed()
-        //XXX Use a semantics to check selected items
 
         // Select one item
         items[1].performTouchInput { longClick() }

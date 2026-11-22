@@ -212,7 +212,7 @@ class TextRecognitionElement(
             return
         }
 
-        //TODO Use or at least report confidence?
+        //XXX Use or at least report confidence?
         val (text, confidence) = TextRecognizer.recognize(data.image, box) ?: run {
             Log.d(TAG, "TextRecognitionElement '${key}': text not recognized")
             return
@@ -254,7 +254,7 @@ class TextBoxElement(
         val rectIndex = minOf(data.playerIndex, rect.size - 1)
         val box = rect[rectIndex].toOCRBox(data.image)
 
-        //TODO Use or at least report confidence?
+        //XXX Use or at least report confidence?
         val (text, confidence) = TextRecognizer.recognize(data.image, box) ?: run {
             Log.d(TAG, "TextBoxElement '${key}': text not recognized")
             return
@@ -440,12 +440,11 @@ sealed interface DatabaseSearchElement : ScreenElement {
      *
      * Database can be passed as a parameter to avoid reloading it. It must be `search.database`.
      */
-    fun setScoreValuesFromId(entryId: Long, gameProps: MergedGameProps, scoreValues: MutablePlayerScoreValues, database: SQLiteDatabase? = null) {
-        val database = database ?: GameManager.openGameDatabase(this.database)
+    fun setScoreValuesFromId(entryId: Long, gameProps: MergedGameProps, scoreValues: MutablePlayerScoreValues, db: SQLiteDatabase? = null) {
+        val db = db ?: GameManager.openGameDatabase(database)
         Log.i(TAG, "Load score values for database entry ${entryId}")
 
-        //XXX Pass database as parameter to avoid reloading it? (It's cached so that's not a big deal anyway.)
-        val cursor = database.query(table, resultFields.toTypedArray(), "${idField} = ${entryId}", null, null, null, null, "1")
+        val cursor = db.query(table, resultFields.toTypedArray(), "${idField} = ${entryId}", null, null, null, null, "1")
         cursor.use {
             if (it.moveToNext()) {
                 collectDatabaseResults(cursor, gameProps, resultFields) { key, value ->
@@ -469,6 +468,11 @@ class DatabaseImageMatchingElement(
     val imageField: String,
     val imageRect: List<ScreenRect>,
 ) : DatabaseSearchElement {
+    /**
+     * Maximum distance for an image hash to match
+     */
+    val maxImageHashDistance: Int = 16
+
     override suspend fun collectInitialValues(data: CollectInitialValuesData, gameProps: MergedGameProps, scoreValues: MutablePlayerScoreValues) {
         // Extract the image to search and get its hash
         val width = data.image.width()
@@ -482,9 +486,9 @@ class DatabaseImageMatchingElement(
         val hash = PHash.compute(cropped)
 
         Log.i(TAG, "Search image with hash ${hash}")
-        val database = GameManager.openGameDatabase(database)
-        val cursor = database.query(table, arrayOf(idField, imageField), "${imageField} IS NOT NULL", null, null, null, null)
-        var minDistance = GameManager.conf.maxImageHashDistance + 1
+        val db = GameManager.openGameDatabase(database)
+        val cursor = db.query(table, arrayOf(idField, imageField), "${imageField} IS NOT NULL", null, null, null, null)
+        var minDistance = maxImageHashDistance + 1
         var bestId: Long? = null
         cursor.use {
             while (it.moveToNext()) {
@@ -500,7 +504,7 @@ class DatabaseImageMatchingElement(
             Log.d(TAG, "No suitable hash found")
         } else {
             Log.d(TAG, "Best hash at distance ${minDistance}, id ${bestId}")
-            setScoreValuesFromId(bestId, gameProps, scoreValues)
+            setScoreValuesFromId(bestId, gameProps, scoreValues, db = db)
         }
     }
 }
@@ -738,34 +742,8 @@ object GameManager {
     var screens = mapOf<String, GameScreen>()
         private set
 
-    var conf = Configuration()
-        private set
-
     private var cachedFeatures = AtomicReference<Pair<String, ImageFeatures>?>(null)
     private var cachedGameDatabase = AtomicReference<Pair<String, SQLiteDatabase>?>(null)
-
-    data class Configuration(
-        /**
-         * Scaling applied to input pictures, to compute their features
-         */
-        val pictureSiftScale: Float = 0.3f,
-        /**
-         * Minimum width of rescaled input pictures, to compute their features
-         */
-        val pictureMinSiftWidth: Int = 1080,
-        /**
-         * Scaling applied to input pictures, to get the warped picture size
-         */
-        val pictureWarpScale: Float = 0.7f,
-        /**
-         * Maximum width of warped picture
-         */
-        val pictureMaxWarpWidth: Int = 1080,
-        /**
-         * Maximum distance for an image hash to match
-         */
-        val maxImageHashDistance: Int = 16
-    )
 
     /**
      * Initialize the screen manager, load games and screens

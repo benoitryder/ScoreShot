@@ -188,8 +188,6 @@ fun CameraCaptureScreen(
             }
         }
 
-        //XXX onDispose() may not be needed
-        // And/or use a LaunchedEffect(Unit)?
         DisposableEffect(lifecycleOwner) {
             cameraController.bindToLifecycle(lifecycleOwner)
             onDispose { cameraController.unbind() }
@@ -203,7 +201,6 @@ fun CameraCaptureScreen(
                 previewActive = true
             } else {
                 onCaptureError("Camera permission denied", null)
-                //TODO Go back?
             }
         }
 
@@ -222,17 +219,10 @@ fun CameraCaptureScreen(
             Box(
                 modifier = Modifier.fillMaxSize()
             ) {
-                //TODO Use a separate, dedicated screen(?)
-                // - Add buttons to take the shot, etc.
-                // - Don't display toolbars
-                // Or maybe...
-                // - Display camera preview by default? (if permission granted)
-                // - Add a button to open a file instead
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { _ ->
                         previewView.apply {
-                            //TODO Configure the preview
                             controller = cameraController
                         }
                     },
@@ -264,7 +254,7 @@ fun CameraCaptureScreen(
                     modifier = Modifier.align(Alignment.BottomCenter),
                     shape = CircleShape,
                     onClick = {
-                        //TODO Change the button visuals too
+                        //XXX Improve button visuals
                         if (takingPicture) {
                             return@LargeFloatingActionButton
                         }

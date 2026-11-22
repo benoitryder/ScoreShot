@@ -92,6 +92,11 @@ object SessionTools {
     val SESSION_GAP: Duration = 3.hours
     val TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")!!
 
+    private val fullDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd, HH:mm")
+    private val dayOfWeekFormatter = DateTimeFormatter.ofPattern("cccc, HH:mm")
+    private val yesterdayFormatter = DateTimeFormatter.ofPattern("'yesterday', HH:mm")
+    private val todayFormatter = DateTimeFormatter.ofPattern("'today', HH:mm")
+
     /**
      * Format a session time
      */
@@ -104,16 +109,16 @@ object SessionTools {
         val dateStart = javaStart.toLocalDate()
         val dateNow = now.toJavaInstant().atZone(ZoneId.systemDefault()).toLocalDate()
         val days = ChronoUnit.DAYS.between(dateStart, dateNow)
-        //XXX Don't recreate the formatters
-        return if (days > 6) {
-            DateTimeFormatter.ofPattern("yyyy-MM-dd, HH:mm").format(javaStart)
+        val formatter = if (days > 6) {
+            fullDateFormatter
         } else if (days > 1) {
-            DateTimeFormatter.ofPattern("cccc, HH:mm").format(javaStart)
+            dayOfWeekFormatter
         } else if (days > 0) {
-            DateTimeFormatter.ofPattern("'yesterday', HH:mm").format(javaStart)
+            yesterdayFormatter
         } else {
-            DateTimeFormatter.ofPattern("'today', HH:mm").format(javaStart)
+            todayFormatter
         }
+        return formatter .format(javaStart)
     }
 
     fun formatTime(instant: Instant): String = TIME_FORMATTER.format(instant.toJavaInstant().atZone(ZoneId.systemDefault()))
