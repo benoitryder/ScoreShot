@@ -15,6 +15,8 @@ import com.paddle.ocr.model.OCRBox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -930,12 +932,20 @@ object GameManager {
 }
 
 
+// Multiple JavaScript computations may be queued. Use a mutex to ensure timeout is properly accounted for.
+private val javaScriptMutex = Mutex()
+private val javaScriptTimeout = 3.seconds
+
 /**
  * Set global variable `V` from score values, use a 3s timeout
  */
-fun JavaScriptIsolate.setScoreValues(scoreValues: PlayerScoreValues) {
+suspend fun JavaScriptIsolate.setScoreValues(scoreValues: PlayerScoreValues) {
     val code = "globalThis.V = ${Json.encodeToString(scoreValues)};"
-    evaluateJavaScriptAsync(code).get(3, TimeUnit.SECONDS)
+    javaScriptMutex.withLock {
+        withTimeout(javaScriptTimeout) {
+            evaluateJavaScriptAsync(code).await()
+        }
+    }
 }
 
 /**
@@ -945,8 +955,10 @@ fun JavaScriptIsolate.setScoreValues(scoreValues: PlayerScoreValues) {
  */
 suspend fun JavaScriptIsolate.computeScoreValue(code: String, format: String): ScoreValue? {
     val result = try {
-        withTimeout(3.seconds) {
-            evaluateJavaScriptAsync(code).await()
+        javaScriptMutex.withLock {
+            withTimeout(javaScriptTimeout) {
+                evaluateJavaScriptAsync(code).await()
+            }
         }
     } catch (e: EvaluationFailedException) {
         Log.e(TAG, "Failed to compute score value, evaluation failed: ${e.message}")
@@ -966,8 +978,10 @@ suspend fun JavaScriptIsolate.computeScoreValue(code: String, format: String): S
 suspend fun JavaScriptIsolate.computeGameScreenMessages(code: String): List<GameScreenMessage> {
     var result = ""
     try {
-        withTimeout(3.seconds) {
-            result = evaluateJavaScriptAsync(code).await()
+        javaScriptMutex.withLock {
+            withTimeout(javaScriptTimeout) {
+                result = evaluateJavaScriptAsync(code).await()
+            }
         }
     } catch (e: EvaluationFailedException) {
         Log.e(TAG, "Failed to compute messages, evaluation failed: ${e.message}")

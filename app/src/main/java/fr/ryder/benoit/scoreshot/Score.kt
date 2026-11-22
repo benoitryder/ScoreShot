@@ -113,6 +113,9 @@ object ScoreManager {
     private lateinit var prefsRepo: UserPreferencesRepository
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val pendingInitialScoreJobs = ConcurrentHashMap<Long, Deferred<PlayerScoreValues>>()
+    // Don't collect initial score jobs in parallel for smoother progress on file capture.
+    // JavaScript execution with limit to 1 thread anyway. 
+    private val pendingInitialScoreJobsDispatcher = Dispatchers.Default.limitedParallelism(1)
 
     /**
      * Last time images have been removed automatically
@@ -492,7 +495,7 @@ object ScoreManager {
         require(playerIndex >= 0 && playerIndex < screen.playerCount) {
             "Invalid player index ${playerIndex} for screen ${screen}"
         }
-        val newJob = scope.async(Dispatchers.Default) {
+        val newJob = scope.async(pendingInitialScoreJobsDispatcher) {
             val scoreValues = screen.collectInitialPlayerScoreValues(mat, playerIndex)
             Log.d(TAG, "Initial values of score ${scoreId} collected, now save them")
             updateScoreValues(scoreId, scoreValues)

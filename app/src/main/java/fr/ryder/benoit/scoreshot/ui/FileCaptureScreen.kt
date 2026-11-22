@@ -101,6 +101,9 @@ class FileCaptureViewModel @AssistedInject constructor(
     }
 }
 
+enum class FileCaptureResult { ADDED, SKIPPED, ERROR }
+
+
 @Composable
 fun FileCaptureScreen(
     setUiState: (AppUiState) -> Unit,
@@ -137,14 +140,16 @@ fun FileCaptureScreen(
             if (singleScore) {
                 scope.launch { snackbar.showSnackbar(message) }
             }
-            errors += 1
         }
 
-        scope.launch(Dispatchers.Default) {
+        scope.launch {
             coroutineScope {
                 uris.map { uri ->
                     launch {
-                        run {
+                        // Don't run in Defaults to avoid parsing multiple score values in parallel. This may cause timeouts
+                        // (Methods change the context as needed anyway.)
+                        // We could update UI values directly in `run`, but it's cleaner to return a state and process it afterwards.
+                        val (status, addedId) = run {
                             val bitmap = withContext(Dispatchers.IO) {
                                 try {
                                     Log.d(TAG, "Opening picture ${uri}")
@@ -156,7 +161,7 @@ fun FileCaptureScreen(
                                     onError("Failed to load picture ${uri}", e)
                                     null
                                 }
-                            } ?: return@run
+                            } ?: return@run FileCaptureResult.ERROR to null
 
                             val playedAt = withContext(Dispatchers.IO) {
                                 context.contentResolver.openInputStream(uri)?.use {
@@ -167,20 +172,31 @@ fun FileCaptureScreen(
                             val gameId = uiState.screen.game.id
                             if (!singleScore && playedAt != null && ScoreManager.existsAtTime(gameId, playedAt)) {
                                 Log.i(TAG, "Skip duplicate score for game ${gameId} at ${playedAt}")
-                                skipped += 1
-                                return@run
+                                return@run FileCaptureResult.SKIPPED to null
                             }
 
-                            ScoreManager.insertPendingScoreFromImage(bitmap, uiState.screen, uiState.playerIndex, playedAt ?: Clock.System.now())
-                                .onSuccess {
-                                    addedScoreIds.add(it)
-                                }
-                                .onFailure {
+                            ScoreManager.insertPendingScoreFromImage(bitmap, uiState.screen, uiState.playerIndex, playedAt ?: Clock.System.now()).fold(
+                                onSuccess = {
+                                    Log.d(TAG, "Image successfully added: ${uri}")
+                                    FileCaptureResult.ADDED to it
+                                },
+                                onFailure = {
                                     onError("Failed to process image ${uri}", it)
-                                }
-
+                                    FileCaptureResult.ERROR to null
+                                },
+                            )
                         }
+
+                        // Update UI values from processing result
                         processed += 1
+                        when (status) {
+                            FileCaptureResult.ADDED -> {
+                                require(addedId != null)
+                                addedScoreIds.add(addedId)
+                            }
+                            FileCaptureResult.SKIPPED -> { skipped += 1 }
+                            FileCaptureResult.ERROR -> { errors += 1 }
+                        }
                     }
                 }
             }
