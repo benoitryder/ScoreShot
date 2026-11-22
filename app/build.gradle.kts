@@ -48,8 +48,11 @@ android {
         abi {
             isEnable = true
             reset()
-            //include("arm64-v8a", "armeabi-v7a")
-            include("arm64-v8a")
+            val targetAbis = (project.findProperty("targetAbi")?.toString() ?: "arm64-v8a")
+                .split(",")
+                .map { it.trim() }
+                .toTypedArray()
+            include(*targetAbis)
             isUniversalApk = false
         }
     }
