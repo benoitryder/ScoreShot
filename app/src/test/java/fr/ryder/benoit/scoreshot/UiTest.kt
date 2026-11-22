@@ -263,7 +263,7 @@ class UiTest {
             MainContent(navigator = navigator)
         }
 
-        val editScreenFillLater = composeRule.onNode(hasContentDescription("Fill later"))
+        val editScreenNext = composeRule.onNode(hasContentDescription("Fill later") or hasContentDescription("Confirm"))
 
         // Get list items
         val itemMatchers = (1..itemIds.size).map { hasText("STAGE ${it - 1}") }
@@ -281,11 +281,11 @@ class UiTest {
 
         // Check that we go through the 3 screens, in click order
         assertEquals(EditScoreRoute(itemIds[4]), navigator.currentRoute())
-        editScreenFillLater.performClick()
+        editScreenNext.performClick()
         assertEquals(EditScoreRoute(itemIds[2]), navigator.currentRoute())
-        editScreenFillLater.performClick()
+        editScreenNext.performClick()
         assertEquals(EditScoreRoute(itemIds[1]), navigator.currentRoute())
-        editScreenFillLater.performClick()
+        editScreenNext.performClick()
         // Back to score list
         assertEquals(ScoreListRoute, navigator.currentRoute())
 

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.outlined.Unpublished
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
@@ -283,7 +284,17 @@ class EditScoreViewModel @AssistedInject constructor(
             // Note: forcibly save the score
             viewModelScope.launch {
                 doSaveScoreValues(state)
-                ScoreManager.validatePending(scoreId)
+                ScoreManager.validateScore(scoreId)
+            }
+        }
+    }
+
+    fun saveAndUnvalidateScore() {
+        (_scoreState.value as? ScoreStateContent)?.let { state ->
+            // Note: forcibly save the score
+            viewModelScope.launch {
+                doSaveScoreValues(state)
+                ScoreManager.unvalidateScore(scoreId)
             }
         }
     }
@@ -428,6 +439,9 @@ fun EditScoreScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val state = scoreState as? ScoreStateContent
+                        var rescanExpanded by remember { mutableStateOf(false) }
+                        val validateIcon = if (state?.messages?.isEmpty() ?: false) Icons.Outlined.Check else Icons.Outlined.Warning
+
                         val validateEnabled = state?.let { state ->
                             val gameProps: Iterable<Map.Entry<String, GameProp>> = if (state.screen == null) {
                                 state.game.props.entries
@@ -437,26 +451,51 @@ fun EditScoreScreen(
                             //TODO Does it make sense for screen's game values to be optional?
                             gameProps.all { (key, value) -> value.optional || state.scoreValues[key] != null }
                         } ?: false
-                        //TODO When using separate icons, use CheckAlert
-                        val validateIcon = if (state?.messages?.isEmpty() ?: false) Icons.Outlined.Check else Icons.Outlined.Warning
-                        var rescanExpanded by remember { mutableStateOf(false) }
 
-                        // Validate the score, then go to next score
-                        FilledIconButton(
-                            enabled = validateEnabled,
-                            onClick = dropUnlessResumed {
-                                viewModel.saveAndValidateScore()
-                                viewModel.editScoreSequence.navigateToNext(navigator)
-                            },
-                        ) {
-                            Icon(validateIcon, contentDescription = "Validate")
-                        }
+                        if (state?.score?.validated == true) {
+                            // Save and continue
+                            FilledIconButton(
+                                enabled = validateEnabled,
+                                onClick = dropUnlessResumed {
+                                    viewModel.saveScore()
+                                    viewModel.editScoreSequence.navigateToNext(navigator)
+                                },
+                            ) {
+                                viewModel.saveScore()  // Save score if needed
+                                Icon(validateIcon, contentDescription = "Confirm")
+                            }
 
-                        // Fill later: go to next score
-                        IconButton(
-                            onClick = dropUnlessResumed { viewModel.editScoreSequence.navigateToNext(navigator) },
-                        ) {
-                            Icon(Icons.Outlined.Schedule, contentDescription = "Fill later")
+                            // Unvalidate
+                            IconButton(
+                                onClick = dropUnlessResumed {
+                                    viewModel.saveAndUnvalidateScore()
+                                    viewModel.editScoreSequence.navigateToNext(navigator)
+                                },
+                            ) {
+                                Icon(Icons.Outlined.Unpublished, contentDescription = "Unvalidate")
+                            }
+                        } else {
+                            //XXX When using separate icons, use CheckAlert
+                            // Validate the score, then go to next score
+                            FilledIconButton(
+                                enabled = validateEnabled,
+                                onClick = dropUnlessResumed {
+                                    viewModel.saveAndValidateScore()
+                                    viewModel.editScoreSequence.navigateToNext(navigator)
+                                },
+                            ) {
+                                Icon(validateIcon, contentDescription = "Validate")
+                            }
+
+                            // Fill later: go to next score
+                            IconButton(
+                                onClick = dropUnlessResumed {
+                                    viewModel.saveScore()
+                                    viewModel.editScoreSequence.navigateToNext(navigator)
+                                },
+                            ) {
+                                Icon(Icons.Outlined.Schedule, contentDescription = "Fill later")
+                            }
                         }
 
                         // Rescan text

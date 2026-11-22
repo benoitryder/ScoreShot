@@ -326,10 +326,18 @@ object ScoreManager {
     /**
      * Validate a pending score, remove old images
      */
-    suspend fun validatePending(id: Long) {
+    suspend fun validateScore(id: Long) {
         Log.i(TAG, "Validate pending score ${id}")
         autoRemoveImages()
-        db.dao.validateScore(id)
+        db.dao.setValidated(id, true)
+    }
+
+    /**
+     * Unvalidate a validated score
+     */
+    suspend fun unvalidateScore(id: Long) {
+        Log.i(TAG, "Unvalidate score ${id}")
+        db.dao.setValidated(id, false)
     }
 
     /**

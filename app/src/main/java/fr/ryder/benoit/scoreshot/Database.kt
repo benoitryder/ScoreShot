@@ -148,8 +148,8 @@ interface ScoreDao {
     @Query("UPDATE Score SET favorite = :favorite WHERE id = :id")
     suspend fun updateScoreFavorite(id: Long, favorite: Boolean)
 
-    @Query("UPDATE Score SET validated = 1 WHERE id = :id")
-    suspend fun validateScore(id: Long)
+    @Query("UPDATE Score SET validated = :validated WHERE id = :id")
+    suspend fun setValidated(id: Long, validated: Boolean)
 
     @Query("DELETE FROM Score WHERE id = :id")
     suspend fun deleteScore(id: Long)
