@@ -3,16 +3,18 @@ package fr.ryder.benoit.scoreshot.ui
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.minus
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -30,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,6 +127,7 @@ fun ScoreListScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items(scores.itemCount) { index ->
             scores[index]?.let { entry ->
@@ -214,6 +218,12 @@ fun ScoreListScreen(
 }
 
 
+// Reduce padding around score list items
+val scoreListItemHeaderPadding = ListItemDefaults.ContentPadding - PaddingValues(top = 2.dp, bottom = 2.dp)
+// Reduce even more inner padding between header and details
+// Change only the details padding because the header padding has to be symmetrical to avoid a shift due to vertical alignment
+val scoreListItemDetailsPadding = ListItemDefaults.ContentPadding - PaddingValues(top = 16.dp, bottom = 2.dp)
+
 @Composable
 private fun ScoreListItem(
     entry: RecentScoreInfo,
@@ -223,71 +233,76 @@ private fun ScoreListItem(
     onLongClick: () -> Unit,
     onEdit: () -> Unit,
 ) {
+    val expanded = expandedValues != null
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.secondaryContainer
-    } else if (entry.validated) {
-        MaterialTheme.colorScheme.surface
+    } else if (!entry.validated) {
+        MaterialTheme.colorScheme.surfaceContainer
+    } else if (expanded) {
+        MaterialTheme.colorScheme.surfaceContainerLow
     } else {
-        MaterialTheme.colorScheme.inverseOnSurface
+        MaterialTheme.colorScheme.surface
     }
 
-    ListItem(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        colors = ListItemDefaults.colors(containerColor = containerColor),
-        trailingContent = {
-            IconButton(
-                onClick = onEdit,
-            ) {
-                Icon(Icons.Default.Edit, contentDescription = "Edit")
-            }
-        },
+    Card(
+        colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                text = entry.score?.toString() ?: "?",
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(2f),
-            )
-            Text(
-                text = entry.values["stage_display"]?.toString() ?: entry.stage ?: "?",
-                textAlign = TextAlign.Start,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(7f),
-            )
-        }
-    }
-
-    // Skip values of unknown/invalid games
-    val game = GameManager.games[entry.game] ?: return
-
-    expandedValues?.let {
-        //TODO
-        // - Reduce space between previous ListItem and this one
-        // - Or place things differently?
-        // - add values outside the main ListItem, to not slightly change its layout
-        ListItem {
-            val scoreValues = game.details
-            val leftCount = (scoreValues.size + 1) / 2
-            Row(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    scoreValues.take(leftCount).forEach { key -> DetailsValue(game.valueDisplayName(key), expandedValues[key]) }
+        ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            contentPadding = scoreListItemHeaderPadding,
+            onClick = onClick,
+            onLongClick = onLongClick,
+            trailingContent = {
+                IconButton(
+                    onClick = onEdit,
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = "Edit")
                 }
+            },
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = entry.score?.toString() ?: "?",
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(2f),
+                )
+                Text(
+                    text = entry.values["stage_display"]?.toString() ?: entry.stage ?: "?",
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(7f),
+                )
+            }
+        }
 
-                Column(modifier = Modifier.weight(1f)) {
-                    scoreValues.drop(leftCount).forEach { key -> DetailsValue(game.valueDisplayName(key), expandedValues[key]) }
+        expandedValues?.let {
+            // Skip values of unknown/invalid games
+            val game = GameManager.games[entry.game] ?: return@let
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                contentPadding = scoreListItemDetailsPadding,
+            ){
+                val scoreValues = game.details
+                val leftCount = (scoreValues.size + 1) / 2
+                Row(
+                    modifier = Modifier
+                        //.padding(horizontal = 16.dp)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        scoreValues.take(leftCount).forEach { key -> DetailsValue(game.valueDisplayName(key), expandedValues[key]) }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        scoreValues.drop(leftCount).forEach { key -> DetailsValue(game.valueDisplayName(key), expandedValues[key]) }
+                    }
                 }
             }
         }
-        HorizontalDivider()
     }
 }
 
