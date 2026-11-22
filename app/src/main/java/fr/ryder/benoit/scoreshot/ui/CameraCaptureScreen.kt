@@ -77,8 +77,6 @@ import kotlin.time.Clock
 @Serializable
 data class CameraCaptureRoute(val screenId: String, val playerIndex: Int) : AppRoute
 
-private const val CAMERA_MAXIMUM_BORDER_TILT = 0.15  // tan(angle)
-
 
 data class CameraCaptureUiState(
     val screen: GameScreen,
@@ -249,23 +247,15 @@ fun CameraCaptureScreen(
                         val coordinateTransform = CoordinateTransform(imageTransform, previewTransform)
                         coordinateTransform.mapPoints(points)
 
-                        // Detect if detected screen is tilted
-                        var tilted = false
                         val path = Path()
                         path.moveTo(points[0], points[1])
                         for (i in 1..3) {
                             val j = 2 * i
-                            if (!tilted) {
-                                // Compute tan of the angle toward the closest axis
-                                val dx = (points[j] - points[j - 2]).absoluteValue
-                                val dy = (points[j + 1] - points[j - 1]).absoluteValue
-                                tilted = dx != 0f && dy != 0f && minOf(dx, dy) / maxOf(dx, dy) > CAMERA_MAXIMUM_BORDER_TILT
-                            }
                             path.lineTo(points[j], points[j + 1])
                         }
                         path.close()
 
-                        drawPath(path, if (tilted) Color.Red else Color.Green, style = Stroke(width = 5f))
+                        drawPath(path, color = Color.Red, style = Stroke(width = 5f))
                     }
                 }
 
@@ -302,7 +292,6 @@ fun CameraCaptureScreen(
                                             }
                                             .onFailure {
                                                 onCaptureError("Processing failed", it)
-                                                //TODO Go back?
                                             }
                                     }
                                 }
