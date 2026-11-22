@@ -30,7 +30,7 @@ class App : Application() {
 
         val context = this
         appInitJob = applicationScope.async {
-            Log.d(TAG, "Global initializations: start")
+            Log.i(TAG, "Global initializations: start")
             awaitAll(
                 async { check(OpenCVLoader.initLocal()) { "Failed to initialized OpenCV" } },
                 async { JavaScriptProvider.initialize(context) },
@@ -41,7 +41,7 @@ class App : Application() {
                 async { GameManager.initialize(context) },
                 async { ScoreManager.initialize(context, prefsRepo) },
             )
-            Log.d(TAG, "Global initializations: end")
+            Log.i(TAG, "Global initializations: end")
         }
     }
 }
