@@ -364,7 +364,7 @@ private fun dummyScore(
     validated: Boolean = true,
     favorite: Boolean = false,
     screen: String? = "dummy.screen",
-    playerIndex: Int? = 1,
+    playerIndex: Int? = 0,
 ): Score = Score(
     id = 0,
     playedAt = if (playedAt == null) Clock.System.now() else Instant.parse(playedAt),
