@@ -104,6 +104,12 @@ interface ScoreDao {
     @Query("SELECT validated FROM Score WHERE id = :id")
     suspend fun isValidated(id: Long): Boolean
 
+    @Query("SELECT COUNT(*) FROM Score WHERE validated = 0")
+    suspend fun pendingCount(): Int
+
+    @Query("SELECT id FROM Score WHERE validated = 0 ORDER BY playedAt")
+    suspend fun pendingIds(): List<Long>
+
     @Insert
     suspend fun insertScore(score: Score): Long
 

@@ -238,6 +238,20 @@ object ScoreManager {
     }
 
     /**
+     * Return the number of scores not yet validated
+     */
+    suspend fun pendingCount(): Int {
+        return db.dao.pendingCount()
+    }
+
+    /**
+     * Return IDs of scores not yet validated
+     */
+    suspend fun pendingIds(): List<Long> {
+        return db.dao.pendingIds()
+    }
+
+    /**
      * Insert a new pending score, save its image, return its ID
      */
     suspend fun insertPending(playedAt: Instant, screen: GameScreen, playerIndex: Int, scoreValues: PlayerScoreValues, image: Bitmap): Long {

@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -20,9 +19,13 @@ import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
+import fr.ryder.benoit.scoreshot.ui.AppRoute
 import fr.ryder.benoit.scoreshot.ui.EditScoreRoute
+import fr.ryder.benoit.scoreshot.ui.HomeRoute
 import fr.ryder.benoit.scoreshot.ui.MainContent
+import fr.ryder.benoit.scoreshot.ui.Navigator
 import fr.ryder.benoit.scoreshot.ui.ScoreListRoute
+import fr.ryder.benoit.scoreshot.ui.SettingsRoute
 import fr.ryder.benoit.scoreshot.ui.testMainNavigator
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertNotNull
@@ -84,6 +87,13 @@ class UiTest {
             elements = listOf(),
         ),
     )
+
+    fun navigateAndBack(navigator: Navigator, route: AppRoute) {
+        composeRule.runOnIdle { navigator.navigate(route) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { navigator.goBack() }
+        composeRule.waitForIdle()
+    }
 
     @Before
     fun init() {
@@ -287,6 +297,60 @@ class UiTest {
 
         // Check that we edit the clicked screen
         assertEquals(EditScoreRoute(itemIds[4]), navigator.currentRoute())
+    }
+
+    @Test
+    fun testHome_editPending() {
+        val navigator = testMainNavigator()
+        navigator.navigate(HomeRoute)
+
+        composeRule.setContent {
+            MainContent(navigator = navigator)
+        }
+
+        val homeEditPending = composeRule.onNode(hasTestTag("EditPending"))
+        val editScreenFillLater = hasContentDescription("Fill later")
+
+        val pendingIds = mutableListOf<Long>()
+
+        // Check list of edited pending IDs
+        fun checkPendingEdit() {
+            for (id in pendingIds) {
+                assertEquals(EditScoreRoute(id), navigator.currentRoute())
+                composeRule.onNode(editScreenFillLater).performClick()
+            }
+        }
+
+        // Initial state: no pending score, no button
+        navigateAndBack(navigator, SettingsRoute)
+        homeEditPending.assertDoesNotExist()
+
+        // Add few validated scores, still no button
+        runBlocking {
+            dao.insertScore(dummyScore(score = 1))
+            dao.insertScore(dummyScore(score = 2))
+        }
+        navigateAndBack(navigator, SettingsRoute)
+        homeEditPending.assertDoesNotExist()
+
+        // Add one pending score, button appears
+        runBlocking {
+            pendingIds.add(dao.insertScore(dummyScore(score = 3, validated = false)))
+        }
+        navigateAndBack(navigator, SettingsRoute)
+        homeEditPending.performClick()
+        checkPendingEdit()
+
+        // Add more pending scores, this will check the order
+        runBlocking {
+            pendingIds.add(dao.insertScore(dummyScore(score = 4, validated = false)))
+            dao.insertScore(dummyScore(score = 5))
+            pendingIds.add(dao.insertScore(dummyScore(score = 6, validated = false)))
+            pendingIds.add(dao.insertScore(dummyScore(score = 7, validated = false)))
+        }
+        navigateAndBack(navigator, SettingsRoute)
+        homeEditPending.performClick()
+        checkPendingEdit()
     }
 }
 
