@@ -41,7 +41,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewModelScope
+import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
+import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import fr.ryder.benoit.scoreshot.GameManager
 import fr.ryder.benoit.scoreshot.GameScreen
@@ -61,8 +63,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
-import dagger.assisted.Assisted
-import dagger.assisted.AssistedInject
 
 
 @Serializable
@@ -100,8 +100,6 @@ class FileCaptureViewModel @AssistedInject constructor(
         }
     }
 }
-
-private enum class FileProcessingOutcome { ADDED, SKIPPED, ERROR }
 
 @Composable
 fun FileCaptureScreen(

@@ -1,12 +1,9 @@
 package fr.ryder.benoit.scoreshot.ui
 
 import android.util.Log
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,10 +15,7 @@ import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -87,9 +81,8 @@ fun PrepareCaptureScreen(
 
         SelectionListItem(
             title = "Game",
-            selectedValue = selectedGame,
-            selectedLabel = selectedGame?.let { GameManager.games[it]?.shortName },
             options = GameManager.games.values.map { it.id to it.shortName },
+            isSelected = { it == selectedGame },
             onOptionSelected = { value ->
                 if (selectedGame != value) {
                     selectedGame = value
@@ -101,9 +94,8 @@ fun PrepareCaptureScreen(
         if (selectedGame != null) {
             SelectionListItem(
                 title = "Screen",
-                selectedValue = selectedScreen,
-                selectedLabel = selectedScreen?.let { GameManager.screens[selectedScreen]?.name },
                 options = GameManager.gameScreens(selectedGame!!).map { it.id to it.name },
+                isSelected = { it == selectedScreen },
                 onOptionSelected = { value ->
                     if (selectedScreen != value) {
                         selectedScreen = value
@@ -118,9 +110,8 @@ fun PrepareCaptureScreen(
             if (playerCount != null && (selectedPlayerIndex == null || playerCount != 1)) {
                 SelectionListItem(
                     title = "Player",
-                    selectedValue = selectedPlayerIndex,
-                    selectedLabel = selectedPlayerIndex?.let { "${it}" },
                     options = (0..<playerCount).map { it to "${it + 1}" },
+                    isSelected = { it == selectedPlayerIndex },
                     onOptionSelected = { value ->
                         if (selectedPlayerIndex != value) {
                             selectedPlayerIndex = value
@@ -161,7 +152,6 @@ fun PrepareCaptureScreen(
                     .heightIn(buttonSize)
                     .padding(vertical = 12.dp),
                 onClick = {
-                    //TODO
                     Log.i(TAG, "Select files to capture")
                     navigator.navigate(FileCaptureRoute(selectedScreen!!, selectedPlayerIndex!!))
                 },
@@ -180,36 +170,3 @@ fun PrepareCaptureScreen(
     }
 }
 
-
-@Composable
-private fun <T> SelectionListItem(
-    title: String,
-    selectedValue: T?,
-    selectedLabel: String?,
-    options: List<Pair<T, String>>,
-    onOptionSelected: (T) -> Unit,
-) {
-    ListItem(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(text = title)
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                options.forEach { (value, label) ->
-                    FilterChip(
-                        selected = value == selectedValue,
-                        onClick = { onOptionSelected(value) },
-                        label = { Text(label) },
-                    )
-                }
-            }
-        }
-    }
-    HorizontalDivider()
-}
