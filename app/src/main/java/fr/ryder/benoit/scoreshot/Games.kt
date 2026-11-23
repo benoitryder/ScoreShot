@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.javascriptengine.EvaluationFailedException
 import androidx.javascriptengine.JavaScriptIsolate
+import androidx.javascriptengine.SandboxDeadException
 import com.paddle.ocr.model.OCRBox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -332,9 +333,10 @@ class ComputedValueElement(
             Log.e(TAG, "ComputedValueElement '${key}': no matching game prop")
             return null
         }
-        val jsEnv = JavaScriptProvider.createIsolate()
-        jsEnv.setScoreValues(scoreValues)
-        return jsEnv.computeScoreValue(code, gameProp.format)
+        return JavaScriptProvider.createIsolate().use {
+            it.setScoreValues(scoreValues)
+            it.computeScoreValue(code, gameProp.format)
+        }
     }
 }
 
@@ -643,9 +645,10 @@ class GameScreen(
     suspend fun computeMessages(scoreValues: PlayerScoreValues): List<GameScreenMessage> {
         Log.d(TAG, "Recompute screen messages")
         val code = messagesCode ?: return listOf()
-        val jsEnv = JavaScriptProvider.createIsolate()
-        jsEnv.setScoreValues(scoreValues)
-        return jsEnv.computeGameScreenMessages(code)
+        return JavaScriptProvider.createIsolate().use {
+            it.setScoreValues(scoreValues)
+            it.computeGameScreenMessages(code)
+        }
     }
 }
 
@@ -941,11 +944,7 @@ private val javaScriptTimeout = 3.seconds
  */
 suspend fun JavaScriptIsolate.setScoreValues(scoreValues: PlayerScoreValues) {
     val code = "globalThis.V = ${Json.encodeToString(scoreValues)};"
-    javaScriptMutex.withLock {
-        withTimeout(javaScriptTimeout) {
-            evaluateJavaScriptAsync(code).await()
-        }
-    }
+    safeEvaluateJavascript(code)
 }
 
 /**
@@ -954,19 +953,7 @@ suspend fun JavaScriptIsolate.setScoreValues(scoreValues: PlayerScoreValues) {
  * JavaScript code must return a string.
  */
 suspend fun JavaScriptIsolate.computeScoreValue(code: String, format: String): ScoreValue? {
-    val result = try {
-        javaScriptMutex.withLock {
-            withTimeout(javaScriptTimeout) {
-                evaluateJavaScriptAsync(code).await()
-            }
-        }
-    } catch (e: EvaluationFailedException) {
-        Log.e(TAG, "Failed to compute score value, evaluation failed: ${e.message}")
-        return null
-    } catch(_: TimeoutCancellationException) {
-        Log.e(TAG, "Failed to compute score value: timeout")
-        return null
-    }
+    val result = safeEvaluateJavascript(code) ?: return null
     return parseScoreValueText(result, format, null)
 }
 
@@ -976,18 +963,7 @@ suspend fun JavaScriptIsolate.computeScoreValue(code: String, format: String): S
  * JavaScript code must return a string (JSON serialization).
  */
 suspend fun JavaScriptIsolate.computeGameScreenMessages(code: String): List<GameScreenMessage> {
-    var result = ""
-    try {
-        javaScriptMutex.withLock {
-            withTimeout(javaScriptTimeout) {
-                result = evaluateJavaScriptAsync(code).await()
-            }
-        }
-    } catch (e: EvaluationFailedException) {
-        Log.e(TAG, "Failed to compute messages, evaluation failed: ${e.message}")
-    } catch(_: TimeoutCancellationException) {
-        Log.e(TAG, "Failed to compute messages: timeout")
-    }
+    var result = safeEvaluateJavascript(code) ?: ""
     if (result.isEmpty()) {
         return listOf()
     }
@@ -996,6 +972,28 @@ suspend fun JavaScriptIsolate.computeGameScreenMessages(code: String): List<Game
     } catch(e: IllegalArgumentException) {
         Log.e(TAG, "Failed to decode 'messagesCode' result: ${e}")
         return listOf()
+    }
+}
+
+/**
+ * Execute JavaScript code, internal method with all the wrapping
+ */
+private suspend fun JavaScriptIsolate.safeEvaluateJavascript(code: String): String? {
+    return try {
+        javaScriptMutex.withLock {
+            withTimeout(javaScriptTimeout) {
+                evaluateJavaScriptAsync(code).await()
+            }
+        }
+    } catch (e: SandboxDeadException) {
+        Log.e(TAG, "Failed to compute score value: sandbox died")
+        null
+    } catch (e: EvaluationFailedException) {
+        Log.e(TAG, "Failed to compute score value, evaluation failed: ${e.message}")
+        null
+    } catch(_: TimeoutCancellationException) {
+        Log.e(TAG, "Failed to compute score value: timeout")
+        null
     }
 }
 
