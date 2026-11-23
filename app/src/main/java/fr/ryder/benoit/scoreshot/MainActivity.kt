@@ -21,11 +21,13 @@ internal const val TAG = "ScoreShot"
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private var isAppReady by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
-
         val app = application as App
-        var isAppReady by mutableStateOf(app.appInitJob.isCompleted)
+        isAppReady = app.appInitJob.isCompleted
+
         if (!isAppReady) {
             lifecycleScope.launch {
                 app.appInitJob.join()
@@ -41,7 +43,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            MainContent()
+            if (isAppReady) {
+                MainContent()
+            }
         }
     }
 }

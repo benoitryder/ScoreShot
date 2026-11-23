@@ -37,6 +37,7 @@ class App : Application() {
                 async { TextRecognizer.initialize(context) },
                 async { prefsRepo.isInitialized.first { it } },
             )
+            Log.i(TAG, "Global initializations: middle")
             awaitAll(
                 async { GameManager.initialize(context) },
                 async { ScoreManager.initialize(context, prefsRepo) },
