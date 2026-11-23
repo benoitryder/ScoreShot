@@ -258,7 +258,7 @@ def create_screen(style: str, game_version: str, player_count: int, **kwargs) ->
         features_id = f"ddr_{version_code}",
         player_count = player_count,
         props = {
-            "steps": GameProp("Steps"),
+            "steps": GameProp("Steps", optional=True),
             "score_grade": GameProp("Score-based grade", "str"),
         },
         elements = elements,
