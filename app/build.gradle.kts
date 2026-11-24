@@ -11,12 +11,16 @@ plugins {
 
 android {
     namespace = "fr.ryder.benoit.scoreshot"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "fr.ryder.benoit.scoreshot"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
