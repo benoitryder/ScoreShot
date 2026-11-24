@@ -31,17 +31,21 @@ class App : Application() {
         val context = this
         appInitJob = applicationScope.async {
             Log.i(TAG, "Global initializations: start")
-            awaitAll(
-                async { check(OpenCVLoader.initLocal()) { "Failed to initialized OpenCV" } },
-                async { JavaScriptProvider.initialize(context) },
-                async { TextRecognizer.initialize(context) },
-                async { prefsRepo.isInitialized.first { it } },
-            )
-            Log.i(TAG, "Global initializations: middle")
-            awaitAll(
-                async { GameManager.initialize(context) },
-                async { ScoreManager.initialize(context, prefsRepo) },
-            )
+            try {
+              awaitAll(
+                  async { check(OpenCVLoader.initLocal()) { "Failed to initialized OpenCV" } },
+                  async { JavaScriptProvider.initialize(context) },
+                  async { TextRecognizer.initialize(context) },
+                  async { prefsRepo.isInitialized.first { it } },
+              )
+              Log.i(TAG, "Global initializations: middle")
+              awaitAll(
+                  async { GameManager.initialize(context) },
+                  async { ScoreManager.initialize(context, prefsRepo) },
+              )
+            } catch (e: Exception) {
+              Log.e(TAG, "Global initialization failed", e)
+            }
             Log.i(TAG, "Global initializations: end")
         }
     }
