@@ -61,6 +61,7 @@ class ImageFeatures:
         desc_data = f.read(count * 128 * 4)
         assert len(desc_data) == count * 128 * 4
         descriptors = np.frombuffer(desc_data, dtype=np.float32).reshape((count, 128))
+        descriptors = descriptors.astype(descriptors.dtype.newbyteorder(">"))
 
         assert not f.read()
         return cls(width, height, keypoints, descriptors)

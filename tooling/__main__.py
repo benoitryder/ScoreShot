@@ -39,7 +39,7 @@ def command_warp(_parser, args):
     else:
         pic_image_feat = pic_image
 
-    pic_features = ImageFeatures.compute(pic_image_feat)
+    pic_features = ImageFeatures.from_image(pic_image_feat)
     homography = find_homography(pic_features, ref_features)
     if homography is None:
         raise RuntimeError("Cannot match reference and picture images")
