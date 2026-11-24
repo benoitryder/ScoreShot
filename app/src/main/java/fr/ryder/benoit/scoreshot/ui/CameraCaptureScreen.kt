@@ -62,6 +62,7 @@ import fr.ryder.benoit.scoreshot.ImageFeatures
 import fr.ryder.benoit.scoreshot.ScoreManager
 import fr.ryder.benoit.scoreshot.TAG
 import fr.ryder.benoit.scoreshot.findCorners
+import fr.ryder.benoit.scoreshot.use
 import fr.ryder.benoit.scoreshot.yuvImageProxyToYMat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -170,18 +171,19 @@ fun CameraCaptureScreen(
                         if (takingPicture) {
                             return@use
                         }
-                        val yPic = yuvImageProxyToYMat(image)
-                        detectedPoints = uiState.screenFeatures?.let { features ->
-                          findCorners(yPic, features)?.let { corners ->
-                              assert(corners.size == 4)
-                              val points = FloatArray(corners.size * 2)
-                              for ((i, corner) in corners.withIndex()) {
-                                  points[2 * i] = corner.x.toFloat()
-                                  points[2 * i + 1] = corner.y.toFloat()
-                              }
-                              val imageTransform = ImageProxyTransformFactory().getOutputTransform(image)
-                              points to imageTransform
-                          }
+                        yuvImageProxyToYMat(image).use { yPic ->
+                            detectedPoints = uiState.screenFeatures?.let { features ->
+                                findCorners(yPic, features)?.let { corners ->
+                                    assert(corners.size == 4)
+                                    val points = FloatArray(corners.size * 2)
+                                    for ((i, corner) in corners.withIndex()) {
+                                        points[2 * i] = corner.x.toFloat()
+                                        points[2 * i + 1] = corner.y.toFloat()
+                                    }
+                                    val imageTransform = ImageProxyTransformFactory().getOutputTransform(image)
+                                    points to imageTransform
+                                }
+                            }
                         }
                     }
                 }

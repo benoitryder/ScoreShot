@@ -117,6 +117,8 @@ class ScreenRect(
 
 /**
  * Information used to collect player score values
+ *
+ * Note: `image` is not owned by the instance. It must be released by the caller.
  */
 class CollectInitialValuesData(
     val image: Mat,
@@ -405,21 +407,22 @@ class ImageMatchingElement(
         val x1 = (searchRect.x1 * width).toInt().coerceIn(0, width)
         val y0 = (searchRect.y0 * height).toInt().coerceIn(0, height)
         val y1 = (searchRect.y1 * height).toInt().coerceIn(0, height)
-        val cropped = data.image.submat(y0, y1, x0, x1)
-        val preparedImage = PHash.prepare(cropped)
 
         Log.d(TAG, "Match image against ${values.size} candidates")
         var bestValue: ScoreValue? = null
         var minDistance = maximumDistance + 1
-        for (item in values) {
-            val hash = PHash.computePrepared(preparedImage, item.mask)
-            val distance = PHash.compare(hash, item.hash)
-            if (distance < minDistance) {
-                Log.d(TAG, "Found close hash at distance ${distance}")
-                minDistance = distance
-                bestValue = item.value
+        data.image.submat(y0, y1, x0, x1).use { PHash.prepare(it) }.use { preparedImage ->
+            for (item in values) {
+                val hash = PHash.computePrepared(preparedImage, item.mask)
+                val distance = PHash.compare(hash, item.hash)
+                if (distance < minDistance) {
+                    Log.d(TAG, "Found close hash at distance ${distance}")
+                    minDistance = distance
+                    bestValue = item.value
+                }
             }
         }
+
         if (bestValue == null) {
             Log.d(TAG, "No suitable hash found")
         } else {
@@ -486,8 +489,9 @@ class DatabaseImageMatchingElement(
         val x1 = (searchRect.x1 * width).toInt().coerceIn(0, width)
         val y0 = (searchRect.y0 * height).toInt().coerceIn(0, height)
         val y1 = (searchRect.y1 * height).toInt().coerceIn(0, height)
-        val cropped = data.image.submat(y0, y1, x0, x1)
-        val hash = PHash.compute(cropped)
+        val hash = data.image.submat(y0, y1, x0, x1).use {
+            PHash.compute(it)
+        }
 
         Log.i(TAG, "Search image with hash ${hash}")
         val db = GameManager.openGameDatabase(database)

@@ -456,26 +456,22 @@ object ScoreManager {
      */
     suspend fun insertPendingScoreFromImage(bitmap: Bitmap, screen: GameScreen, playerIndex: Int, playedAt: Instant): Result<Long> {
         return withContext(Dispatchers.Default) {
-            val image = bitmapToMat(bitmap)
             val processingStartTime = System.currentTimeMillis()
-            Log.i(TAG, "Processing picture ${image.width()}x${image.height()}")
+            Log.i(TAG, "Processing picture ${bitmap.width}x${bitmap.height}")
 
             try {
                 // Note: returned features are cached, they don't need to be remembered
                 Log.d(TAG, "Loading picture features")
                 val features = GameManager.loadScreenImageFeatures(screen.featuresId)
-                val warped = findAndWarp(image, features) ?: return@withContext Result.failure(
-                    Exception("Failed to find reference screen in picture")
-                )
-
-                val warpedBitmap = matToBitmap(warped)
+                val warped = bitmapToMat(bitmap).use { findAndWarp(it, features) }
+                    ?: return@withContext Result.failure(Exception("Failed to find reference screen in picture"))
 
                 val processingEndTime = System.currentTimeMillis()
                 Log.i(TAG, "Processing picture completed in ${processingEndTime - processingStartTime}ms")
 
                 // Insert empty `scoreValues` and collect initial values in background.
                 // Note: this waits for the insertion to be complete before navigating
-                val id = ScoreManager.insertPending(playedAt, screen, playerIndex, mapOf(), warpedBitmap)
+                val id = ScoreManager.insertPending(playedAt, screen, playerIndex, mapOf(), matToBitmap(warped))
                 @Suppress("DeferredResultUnused")
                 startInitialScoreJob(id, warped, screen, playerIndex)
 

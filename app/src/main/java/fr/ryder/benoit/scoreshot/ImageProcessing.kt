@@ -73,21 +73,23 @@ class ImageFeatures(
             if (image.channels() == 4) {
                 Core.extractChannel(image, mask, 3)
             }
-            val keypoints = MatOfKeyPoint()
-            val descriptors = Mat()
-            val sift = SIFT.create()
-            sift.detectAndCompute(image, mask, keypoints, descriptors)
-            if (keypoints.empty()) {
-                Log.w(TAG, "No keypoints in image")
-                return null
+            return MatOfKeyPoint().use { keypoints ->
+                val descriptors = Mat()
+                val sift = SIFT.create()
+                sift.detectAndCompute(image, mask, keypoints, descriptors)
+                if (keypoints.empty()) {
+                    Log.w(TAG, "No keypoints in image")
+                    descriptors.release()
+                    return null
+                }
+                Log.d(TAG, "Found ${keypoints.size()} keypoints")
+                ImageFeatures(
+                    image.width(),
+                    image.height(),
+                    keypoints.toList(),
+                    descriptors,
+                )
             }
-            Log.d(TAG, "Found ${keypoints.size()} keypoints")
-            return ImageFeatures(
-                image.width(),
-                image.height(),
-                keypoints.toList(),
-                descriptors,
-            )
         }
 
         fun decodeFromStream(input: InputStream): ImageFeatures {
@@ -116,7 +118,7 @@ class ImageFeatures(
                 .asFloatBuffer()
                 .get(descFloats)
 
-            val descriptors = Mat(count, 128, CvType.CV_32F)
+            val descriptors = Mat(count, 128, CvType.CV_32F)  // Passed to ImageFeatures
             descriptors.put(0, 0, descFloats)
 
             return ImageFeatures(
@@ -195,34 +197,39 @@ fun findReferenceHomography(reference: ImageFeatures, picture: ImageFeatures): M
 
     val matcher = FlannBasedMatcher.create()
     val knnMatches = mutableListOf<MatOfDMatch>()
-    matcher.knnMatch(reference.descriptors, picture.descriptors, knnMatches, 2)
+    try {
+        matcher.knnMatch(reference.descriptors, picture.descriptors, knnMatches, 2)
 
-    // Filter matched points
-    val queryPoints = mutableListOf<Point>()
-    val trainPoints = mutableListOf<Point>()
-    for (m in knnMatches) {
-        val matches = m.toArray()
-        if (matches.size < 2) {
-            continue
+        // Filter matched points
+        val queryPoints = mutableListOf<Point>()
+        val trainPoints = mutableListOf<Point>()
+        for (m in knnMatches) {
+            val matches = m.toArray()
+            if (matches.size < 2) {
+                continue
+            }
+            if (matches[0].distance > 0.7 * matches[1].distance) {
+                continue
+            }
+            queryPoints.add(reference.keypoints[matches[0].queryIdx].pt)
+            trainPoints.add(picture.keypoints[matches[0].trainIdx].pt)
         }
-        if (matches[0].distance > 0.7 * matches[1].distance) {
-            continue
+        Log.d(TAG, "Homography: ${queryPoints.size} good points out of ${reference.keypoints.size},${picture.keypoints.size} (ref,pic)")
+        if (queryPoints.size < minMatchedPoints) {
+            Log.w(TAG, "Not enough matching keypoints (${queryPoints.size}), reference image not found")
+            return null
         }
-        queryPoints.add(reference.keypoints[matches[0].queryIdx].pt)
-        trainPoints.add(picture.keypoints[matches[0].trainIdx].pt)
-    }
-    Log.d(TAG, "Homography: ${queryPoints.size} good points out of ${reference.keypoints.size},${picture.keypoints.size} (ref,pic)")
-    if (queryPoints.size < minMatchedPoints) {
-        Log.w(TAG, "Not enough matching keypoints (${queryPoints.size}), reference image not found")
-        return null
-    }
 
-    // Find homography
-    return Geometry.findHomography(
-        MatOfPoint2f(*trainPoints.toTypedArray()),
-        MatOfPoint2f(*queryPoints.toTypedArray()),
-        Geometry.RANSAC
-    )
+        // Find homography
+        val sourcePoints = MatOfPoint2f(*trainPoints.toTypedArray())
+        val targetPoints = MatOfPoint2f(*queryPoints.toTypedArray())
+        val homography = Geometry.findHomography(sourcePoints, targetPoints, Geometry.RANSAC)
+        sourcePoints.release()
+        targetPoints.release()
+        return homography
+    } finally {
+        knnMatches.forEach(MatOfDMatch::release)
+    }
 }
 
 
@@ -244,12 +251,14 @@ fun rescaleHomography(homography: Mat, refScale: Double, picScale: Double) {
         scale.put(0, 0, refScale)
         scale.put(1, 1, refScale)
         Core.gemm(scale, homography, 1.0, Mat(), 0.0, homography)
+        scale.release()
     }
     if (picScale != 1.0) {
         val scale = Mat.eye(3, 3, CvType.CV_64F)
         scale.put(0, 0, picScale)
         scale.put(1, 1, picScale)
         Core.gemm(homography, scale, 1.0, Mat(), 0.0, homography)
+        scale.release()
     }
 }
 
@@ -265,18 +274,20 @@ fun findAndWarp(image: Mat, features: ImageFeatures): Mat? {
     val siftScale = (siftWidth / image.width()).toDouble()
 
     // Find homography
-    val siftImage = Mat()
-    Imgproc.resize(image, siftImage, Size(), siftScale, siftScale, Imgproc.INTER_NEAREST)
-    val picFeatures = ImageFeatures.compute(siftImage) ?: return null
-    val homography = findReferenceHomography(features, picFeatures) ?: return null
+    val picFeatures = Mat().use { siftImage ->
+        Imgproc.resize(image, siftImage, Size(), siftScale, siftScale, Imgproc.INTER_NEAREST)
+        ImageFeatures.compute(siftImage)
+    } ?: return null
 
-    val warpWidth = (image.width() * conf.pictureWarpScale).coerceAtMost(conf.pictureMaxWarpWidth.toFloat())
-    val refScale = (warpWidth / features.width).toDouble()
-    rescaleHomography(homography, refScale, siftScale)
+    return findReferenceHomography(features, picFeatures)?.use { homography ->
+        val warpWidth = (image.width() * conf.pictureWarpScale).coerceAtMost(conf.pictureMaxWarpWidth.toFloat())
+        val refScale = (warpWidth / features.width).toDouble()
+        rescaleHomography(homography, refScale, siftScale)
 
-    // Apply homography
-    val warpedSize = Size(features.width * refScale, features.height * refScale)
-    return applyHomography(image, homography, warpedSize)
+        // Apply homography
+        val warpedSize = Size(features.width * refScale, features.height * refScale)
+        applyHomography(image, homography, warpedSize)
+    }
 }
 
 /**
@@ -288,6 +299,8 @@ fun findCorners(image: Mat, features: ImageFeatures): Array<Point>? {
     val picFeatures = ImageFeatures.compute(image) ?: return null
     val homography = findReferenceHomography(features, picFeatures) ?: return null
 
+    Core.invert(homography, homography)  // Invert in place for easier memory management
+
     val width = features.width.toDouble()
     val height = features.height.toDouble()
     val refCorners = MatOfPoint2f(
@@ -297,9 +310,13 @@ fun findCorners(image: Mat, features: ImageFeatures): Array<Point>? {
         Point(0.0, height)
     )
     val picCorners = MatOfPoint2f()
-    Core.perspectiveTransform(refCorners, picCorners, homography.inv())
+    Core.perspectiveTransform(refCorners, picCorners, homography)
+    val result = picCorners.toArray()
 
-    return picCorners.toArray()
+    homography.release()
+    refCorners.release()
+    picCorners.release()
+    return result
 }
 
 
@@ -349,6 +366,7 @@ fun imageProxyToMat(image: ImageProxy): Mat {
 
     val bgra = Mat()
     Imgproc.cvtColor(yuv, bgra, Imgproc.COLOR_YUV2BGRA_NV21)
+    yuv.release()
 
     return bgra
 }
@@ -479,29 +497,31 @@ object PHash {
         val grayFloat = Mat()
         gray.convertTo(grayFloat, CvType.CV_32F)
 
+        resized.release()
+        gray.release()
         return grayFloat
     }
 
     /**
      * Compute and return pHash, image is prepared by the method
      */
-    fun compute(image: Mat): Long = computePrepared(prepare(image))
+    fun compute(image: Mat): Long = prepare(image).use { computePrepared(it) }
 
     /**
      * Compute and return pHash, apply optional mask, image must prepared beforehand
      */
     fun computePrepared(prepared: Mat, mask: Mat? = null): Long {
-        var masked = Mat()
-        if (mask == null) {
-            masked = prepared
+        val dct = if (mask == null) {
+            Mat().apply { Core.dct(prepared, this) }
         } else {
-            Core.bitwise_and(prepared, prepared, masked, mask)
+            Mat().apply { Core.bitwise_and(prepared, prepared, this, mask) }.use { masked ->
+                Mat().apply { Core.dct(masked, this) }
+            }
         }
 
-        val dct = Mat()
-        val topLeftDct = Mat()
-        Core.dct(masked, dct)
-        dct.submat(0, 8, 0, 8).copyTo(topLeftDct)
+        val topLeftDct = dct.use { dct ->
+            Mat().apply { dct.submat(0, 8, 0, 8).copyTo(this) }
+        }
         topLeftDct.put(0, 0, 0.0)
         val mean = Core.mean(topLeftDct).`val`[0].toFloat()
 
@@ -518,6 +538,7 @@ object PHash {
             }
         }
 
+        topLeftDct.release()
         return hash
     }
 
@@ -579,6 +600,15 @@ object PackedBitmaskMatSerializer : KSerializer<Mat> {
     override fun deserialize(decoder: Decoder): Mat {
         val base64String = decoder.decodeString()
         return decodeMask(Base64.decode(base64String), COLS, ROWS)
+    }
+}
+
+
+inline fun <T : Mat, R> T.use(block: (T) -> R): R {
+    try {
+        return block(this)
+    } finally {
+        this.release()
     }
 }
 

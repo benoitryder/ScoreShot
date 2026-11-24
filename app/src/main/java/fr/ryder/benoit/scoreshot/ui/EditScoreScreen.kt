@@ -116,6 +116,7 @@ import fr.ryder.benoit.scoreshot.StringScoreValue
 import fr.ryder.benoit.scoreshot.TAG
 import fr.ryder.benoit.scoreshot.bitmapToMat
 import fr.ryder.benoit.scoreshot.saveBitmapToGallery
+import fr.ryder.benoit.scoreshot.use
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.Dispatchers
@@ -364,7 +365,9 @@ class EditScoreViewModel @AssistedInject constructor(
                 viewModelScope.launch(Dispatchers.Default) {
                     scoreValuesComputationJob?.cancel()
                     // Don't use a background job here, it's definitely not needed
-                    val detectedScoreValues = screen.collectInitialPlayerScoreValues(bitmapToMat(image), playerIndex)
+                    val detectedScoreValues = bitmapToMat(image).use {
+                        screen.collectInitialPlayerScoreValues(it, playerIndex)
+                    }
                     Log.i(TAG, "Score values recollected for player ${playerIndex}")
                     _scoreState.update { state.copy(
                         scoreValues = state.scoreValues.puttingAll(detectedScoreValues),

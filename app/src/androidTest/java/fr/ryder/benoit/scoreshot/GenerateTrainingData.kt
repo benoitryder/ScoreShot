@@ -41,13 +41,13 @@ class GenerateTrainingData {
             val name = GameManager.splitAssetPath(assetName).first
 
             // Text data
-            val image = bitmapToMat(bitmap)
-            val boxes = TextRecognizer.detect(image)
-            val textItems = boxes.mapNotNull { box ->
-                TextRecognizer.recognize(image, box)?.let { (text, confidence) ->
-                    val points = box.points.map { TextPoint(it.x.toInt(), it.y.toInt()) }
-                    Log.i(TAG, "Text at ${points} → ${text}")
-                    TextItem(text, confidence, points)
+            val textItems = bitmapToMat(bitmap).use { image ->
+                TextRecognizer.detect(image).mapNotNull { box ->
+                    TextRecognizer.recognize(image, box)?.let { (text, confidence) ->
+                        val points = box.points.map { TextPoint(it.x.toInt(), it.y.toInt()) }
+                        Log.i(TAG, "Text at ${points} → ${text}")
+                        TextItem(text, confidence, points)
+                    }
                 }
             }
 
@@ -71,8 +71,7 @@ class GenerateTrainingData {
             val name = GameManager.splitAssetPath(assetName).first
 
             // Image features
-            val image = bitmapToMat(bitmap)
-            val imageFeatures = ImageFeatures.compute(image)
+            val imageFeatures = bitmapToMat(bitmap).use { ImageFeatures.compute(it) }
                 ?: throw Exception("Failed to compute image features")
             GZIPOutputStream(writeDownloadFile("${name}.features.gz")).use {
                 imageFeatures.encodeToStream(it)
@@ -105,27 +104,27 @@ class GenerateTrainingData {
             val bitmap = context.assets.open(pictureName).use {
                 BitmapFactory.decodeStream(it)
             }
-            val image = bitmapToMat(bitmap)
-
-            val warped = findAndWarp(image, features)
+            val warped = bitmapToMat(bitmap).use { findAndWarp(it, features) }
             if (warped == null) {
                 Log.i(TAG, "  NOT FOUND")
                 continue
             }
 
-            if (warpedPrefix != null) {
-                val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val bitmap = matToBitmap(warped)
-                val file = File(downloadDir, warpedPrefix + replaceExtension(pictureName, "png"))
-                FileOutputStream(file).use {
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 0, it)
+            warped.use { warped ->
+                if (warpedPrefix != null) {
+                    val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    val bitmap = matToBitmap(warped)
+                    val file = File(downloadDir, warpedPrefix + replaceExtension(pictureName, "png"))
+                    FileOutputStream(file).use {
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 0, it)
+                    }
                 }
-            }
 
-            for (playerIndex in 0..<screen.playerCount) {
-                val scoreValues = screen.collectInitialPlayerScoreValues(warped, playerIndex)
-                for ((key, value) in scoreValues) {
-                    Log.i(TAG, "slot ${playerIndex}: ${key} = ${value}")
+                for (playerIndex in 0..<screen.playerCount) {
+                    val scoreValues = screen.collectInitialPlayerScoreValues(warped, playerIndex)
+                    for ((key, value) in scoreValues) {
+                        Log.i(TAG, "slot ${playerIndex}: ${key} = ${value}")
+                    }
                 }
             }
         }
