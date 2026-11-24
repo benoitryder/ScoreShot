@@ -141,6 +141,7 @@ def build_assets(output_dir: Path, force: bool) -> None:
         build_database(db_path)
 
     build_features_file(output_dir, "ddr/ddr_a.vs.jpg", scale=0.5, force=force)
+    build_features_file(output_dir, "ddr/ddr_a20.1p.jpg", scale=0.5, force=force)
 
 
 def create_screen(style: str, game_version: str, player_count: int, **kwargs) -> GameScreen:
@@ -148,6 +149,16 @@ def create_screen(style: str, game_version: str, player_count: int, **kwargs) ->
     songs_table = f"songs_{style.lower()}_{version_code}"
 
     difficulties = {s: s for s in ("BEGINNER", "BASIC", "DIFFICULT", "EXPERT", "CHALLENGE")}
+
+    level_dx = {
+        "a": 0.158,
+        "a20": 0.180,
+    }[version_code]
+
+    failed_rect = {
+        "a": [(0.177, 0.185, 0.252, 0.340), (0.665, 0.185, 0.740, 0.340)],
+        "a20": [(0.158, 0.180, 0.230, 0.342), (0.690, 0.180, 0.762, 0.342)],
+    }[version_code]
 
     #XXX Rework elements to use one element per player slot (don't group)?
     # This will duplicate some data but is more generic probably cleaner
@@ -172,14 +183,14 @@ def create_screen(style: str, game_version: str, player_count: int, **kwargs) ->
         ImageMatchingElement(
             "failed",
             values = [ImageMatchingElement.Item(1, f"ddr/ddr_{version_code}_grade_e.png")],
-            image_rect = [(0.177, 0.185, 0.252, 0.340), (0.665, 0.185, 0.740, 0.340)],
+            image_rect = failed_rect,
         ),
         # Recognized text
         TextRecognitionElement("title",      pos=[(0.500, 0.403)], margin=(0.080, 0.023)),
         TextRecognitionElement("artist",     pos=[(0.500, 0.431)], margin=(0.065, 0.015)),
-        TextRecognitionElement("difficulty", pos=[(0.342, 0.123), (0.658, 0.123)], margin=(0.030, 0.017), choices=difficulties),
-        TextRecognitionElement("level",      pos=[(0.342, 0.166), (0.658, 0.166)], margin=(0.030, 0.024)),
-        TextBoxElement("level", rect=[(0.330, 0.138, 0.360, 0.182), (0.640, 0.138, 0.670, 0.182)]),  # If text detection failed
+        TextRecognitionElement("difficulty", pos=[(0.5 - level_dx, 0.123), (0.5 + level_dx, 0.123)], margin=(0.030, 0.017), choices=difficulties),
+        TextRecognitionElement("level",      pos=[(0.5 - level_dx, 0.166), (0.5 + level_dx, 0.166)], margin=(0.030, 0.024)),
+        TextBoxElement("level", rect=[(0.5 - level_dx - 0.015, 0.135, 0.5 - level_dx + 0.2, 0.185), (0.5 + level_dx - 0.02, 0.135, 0.5 + level_dx + 0.015, 0.185)]),  # If text detection failed
         TextRecognitionElement("score",      pos=[(0.280, 0.415), (0.750, 0.415)], margin=(0.100, 0.040)),
         TextRecognitionElement("combo",      pos=[(0.364, 0.533), (0.750, 0.533)], margin=(0.030, 0.016)),
         TextRecognitionElement("marvelous",  pos=[(0.364, 0.574), (0.750, 0.574)], margin=(0.030, 0.016)),
@@ -337,6 +348,27 @@ register_game(
             name = "DDR A (VS)",
             style = "SP",
             game_version = "A",
+            player_count = 2,
+        ),
+        create_screen(
+            id = "ddr_a20_sp",
+            name = "DDR A20 (SP)",
+            style = "SP",
+            game_version = "A20",
+            player_count = 1,
+        ),
+        create_screen(
+            id = "ddr_a20_dp",
+            name = "DDR A20 (DP)",
+            style = "DP",
+            game_version = "A20",
+            player_count = 1,
+        ),
+        create_screen(
+            id = "ddr_a20_vs",
+            name = "DDR A20 (VS)",
+            style = "SP",
+            game_version = "A20",
             player_count = 2,
         ),
     ],
