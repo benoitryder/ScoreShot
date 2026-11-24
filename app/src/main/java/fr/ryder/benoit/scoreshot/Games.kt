@@ -399,6 +399,9 @@ class ImageMatchingElement(
     )
 
     override suspend fun collectInitialValues(data: CollectInitialValuesData, gameProps: MergedGameProps, scoreValues: MutablePlayerScoreValues) {
+        // Do nothing if value is already known
+        if (scoreValues.contains(key)) return
+
         // Extract the image to search
         val width = data.image.width()
         val height = data.image.height()
