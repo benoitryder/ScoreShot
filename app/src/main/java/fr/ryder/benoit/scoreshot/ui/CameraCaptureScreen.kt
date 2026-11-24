@@ -67,11 +67,9 @@ import fr.ryder.benoit.scoreshot.yuvImageProxyToYMat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.util.concurrent.Executors
-import kotlin.math.absoluteValue
 import kotlin.time.Clock
 
 
@@ -82,7 +80,6 @@ data class CameraCaptureRoute(val screenId: String, val playerIndex: Int) : AppR
 data class CameraCaptureUiState(
     val screen: GameScreen,
     var playerIndex: Int,
-    val screenFeatures: ImageFeatures? = null,
 )
 
 @HiltViewModel(assistedFactory = CameraCaptureViewModel.Factory::class)
@@ -91,6 +88,7 @@ class CameraCaptureViewModel @AssistedInject constructor(
     val sharedStore: SharedStore,
 ) : ViewModel() {
     private val screen = GameManager.screens[route.screenId]!!
+    private var screenFeatures: ImageFeatures? = null
 
     private val _uiState = MutableStateFlow(CameraCaptureUiState(screen = screen, playerIndex = route.playerIndex))
     val uiState: StateFlow<CameraCaptureUiState> = _uiState.asStateFlow()
@@ -100,9 +98,22 @@ class CameraCaptureViewModel @AssistedInject constructor(
 
     init {
         viewModelScope.launch {
-            _uiState.update {
-                val features = GameManager.loadScreenImageFeatures(it.screen.featuresId)
-                it.copy(screenFeatures = features)
+            screenFeatures = GameManager.loadScreenImageFeatures(screen.featuresId)
+        }
+    }
+
+    fun detectScreenCorners(image: ImageProxy): FloatArray? {
+        return screenFeatures?.let { features ->
+            yuvImageProxyToYMat(image).use { yPic ->
+                findCorners(yPic, features)?.let { corners ->
+                    assert(corners.size == 4)
+                    val points = FloatArray(corners.size * 2)
+                    for ((i, corner) in corners.withIndex()) {
+                        points[2 * i] = corner.x.toFloat()
+                        points[2 * i + 1] = corner.y.toFloat()
+                    }
+                    points
+                }
             }
         }
     }
@@ -118,7 +129,6 @@ fun CameraCaptureScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val sharedStore = viewModel.sharedStore
-    val screen = uiState.screen
 
     setUiState(AppUiState("Capture ${uiState.screen.name}"))
 
@@ -171,19 +181,8 @@ fun CameraCaptureScreen(
                         if (takingPicture) {
                             return@use
                         }
-                        yuvImageProxyToYMat(image).use { yPic ->
-                            detectedPoints = uiState.screenFeatures?.let { features ->
-                                findCorners(yPic, features)?.let { corners ->
-                                    assert(corners.size == 4)
-                                    val points = FloatArray(corners.size * 2)
-                                    for ((i, corner) in corners.withIndex()) {
-                                        points[2 * i] = corner.x.toFloat()
-                                        points[2 * i + 1] = corner.y.toFloat()
-                                    }
-                                    val imageTransform = ImageProxyTransformFactory().getOutputTransform(image)
-                                    points to imageTransform
-                                }
-                            }
+                        detectedPoints = viewModel.detectScreenCorners(image)?.let { corners ->
+                            corners to ImageProxyTransformFactory().getOutputTransform(image)
                         }
                     }
                 }
@@ -277,7 +276,7 @@ fun CameraCaptureScreen(
                                     val bitmap = image.use { image.toBitmap() }
                                     scope.launch {
                                         val playedAt = Clock.System.now()
-                                        ScoreManager.insertPendingScoreFromImage(bitmap, screen, uiState.playerIndex, playedAt)
+                                        ScoreManager.insertPendingScoreFromImage(bitmap, uiState.screen, uiState.playerIndex, playedAt)
                                             .onSuccess {
                                                 sharedStore.lastPhoto.put(it, bitmap, playedAt)
                                                 navigator.navigate(sharedStore.editScoreSequence.single(it))

@@ -33,12 +33,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
+import org.opencv.core.CvType
 import org.opencv.core.Mat
 import java.io.File
 import java.io.FileOutputStream
 import java.util.NavigableMap
 import java.util.TreeMap
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.abs
@@ -394,9 +394,11 @@ class ImageMatchingElement(
     class Item(
         val hash: Long,
         val value: ScoreValue,
-        @Serializable(with = PackedBitmaskMatSerializer::class)
-        val mask: Mat?,
-    )
+        @Serializable(with = PackedBitmaskSerializer::class)
+        val mask: ByteArray?,  // 32x32
+    ) {
+        fun maskToMat(): Mat = Mat(32, 32, CvType.CV_8UC1).apply { put(0, 0, mask) }
+    }
 
     override suspend fun collectInitialValues(data: CollectInitialValuesData, gameProps: MergedGameProps, scoreValues: MutablePlayerScoreValues) {
         // Do nothing if value is already known
@@ -416,7 +418,7 @@ class ImageMatchingElement(
         var minDistance = maximumDistance + 1
         data.image.submat(y0, y1, x0, x1).use { PHash.prepare(it) }.use { preparedImage ->
             for (item in values) {
-                val hash = PHash.computePrepared(preparedImage, item.mask)
+                val hash = item.maskToMat().use { PHash.computePrepared(preparedImage, it) }
                 val distance = PHash.compare(hash, item.hash)
                 if (distance < minDistance) {
                     Log.d(TAG, "Found close hash at distance ${distance}")

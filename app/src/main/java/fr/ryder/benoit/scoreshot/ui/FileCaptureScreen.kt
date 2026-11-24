@@ -40,14 +40,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
-import androidx.lifecycle.viewModelScope
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import fr.ryder.benoit.scoreshot.GameManager
 import fr.ryder.benoit.scoreshot.GameScreen
-import fr.ryder.benoit.scoreshot.ImageFeatures
 import fr.ryder.benoit.scoreshot.ScoreManager
 import fr.ryder.benoit.scoreshot.TAG
 import fr.ryder.benoit.scoreshot.getExifDate
@@ -58,7 +56,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -74,7 +71,6 @@ data class FileCaptureRoute(val screenId: String, val playerIndex: Int) : AppRou
 data class FileCaptureUiState(
     val screen: GameScreen,
     var playerIndex: Int,
-    val screenFeatures: ImageFeatures? = null,
 )
 
 @HiltViewModel(assistedFactory = FileCaptureViewModel.Factory::class)
@@ -90,15 +86,6 @@ class FileCaptureViewModel @AssistedInject constructor(
 
     @AssistedFactory
     interface Factory : AssistedViewModelFactory<FileCaptureRoute, FileCaptureViewModel>
-
-    init {
-        viewModelScope.launch {
-            _uiState.update {
-                val features = GameManager.loadScreenImageFeatures(it.screen.featuresId)
-                it.copy(screenFeatures = features)
-            }
-        }
-    }
 }
 
 enum class FileCaptureResult { ADDED, SKIPPED, ERROR }

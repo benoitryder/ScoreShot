@@ -30,7 +30,6 @@ import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.io.encoding.Base64
 
 
@@ -55,43 +54,15 @@ import kotlin.io.encoding.Base64
  *
  * Notes:
  * - keypoint's `classId` is always -1.
- * - descriptor data is a (count, 128, 4) matrix with f32 elements
+ * - descriptor data can be put directly in a (count, 128, 4) matrix with f32 elements
  */
 class ImageFeatures(
     val width: Int,
     val height: Int,
     val keypoints: List<KeyPoint>,
-    val descriptors: Mat,
+    val descriptors: FloatArray,
 ) {
     companion object {
-        /**
-         * Compute information from an image
-         */
-        fun compute(image: Mat): ImageFeatures? {
-            Log.d(TAG, "Compute features for image: ${image.width()}x${image.height()}")
-            val mask = Mat()
-            if (image.channels() == 4) {
-                Core.extractChannel(image, mask, 3)
-            }
-            return MatOfKeyPoint().use { keypoints ->
-                val descriptors = Mat()
-                val sift = SIFT.create()
-                sift.detectAndCompute(image, mask, keypoints, descriptors)
-                if (keypoints.empty()) {
-                    Log.w(TAG, "No keypoints in image")
-                    descriptors.release()
-                    return null
-                }
-                Log.d(TAG, "Found ${keypoints.size()} keypoints")
-                ImageFeatures(
-                    image.width(),
-                    image.height(),
-                    keypoints.toList(),
-                    descriptors,
-                )
-            }
-        }
-
         fun decodeFromStream(input: InputStream): ImageFeatures {
             val i = DataInputStream(input)
             val width = i.readInt()
@@ -118,14 +89,11 @@ class ImageFeatures(
                 .asFloatBuffer()
                 .get(descFloats)
 
-            val descriptors = Mat(count, 128, CvType.CV_32F)  // Passed to ImageFeatures
-            descriptors.put(0, 0, descFloats)
-
             return ImageFeatures(
                 width = width,
                 height = height,
                 keypoints = keypoints,
-                descriptors = descriptors,
+                descriptors = descFloats,
             )
         }
     }
@@ -145,16 +113,66 @@ class ImageFeatures(
             assert(kp.class_id == -1)
         }
 
-        val descFloats = FloatArray(keypoints.size * 128)
-        descriptors.get(0, 0, descFloats)
-
         val descBytes = ByteArray(keypoints.size * 128 * 4)
         ByteBuffer
             .wrap(descBytes)
             .asFloatBuffer()
-            .put(descFloats)
+            .put(descriptors)
 
         o.write(descBytes)
+    }
+
+    /**
+     * Return internal features; the 
+     */
+    internal fun internalFeatures(): InternalImageFeatures {
+        val count = descriptors.size / 128
+        val mat = Mat(count, 128, CvType.CV_32F)
+        mat.put(0, 0, descriptors)
+        return InternalImageFeatures(keypoints, mat)
+    }
+}
+
+/**
+ * Image information to find homography
+ *
+ * Similar to ImageFeatures, but with less fields, and using Mat directly.
+ */
+internal class InternalImageFeatures(
+    val keypoints: List<KeyPoint>,
+    val descriptors: Mat,
+) : AutoCloseable {
+    override fun close() {
+        descriptors.release()
+    }
+
+    companion object {
+        /**
+         * Compute information from an image
+         */
+        fun compute(image: Mat): InternalImageFeatures? {
+            Log.d(TAG, "Compute features for image: ${image.width()}x${image.height()}")
+            val mask = Mat()
+            if (image.channels() == 4) {
+                Core.extractChannel(image, mask, 3)
+            }
+            return MatOfKeyPoint().use { keypoints ->
+                val descriptors = Mat()
+                val sift = SIFT.create()
+                sift.detectAndCompute(image, mask, keypoints, descriptors)
+                if (keypoints.empty()) {
+                    Log.w(TAG, "No keypoints in image")
+                    descriptors.release()
+                    null
+                } else {
+                    Log.d(TAG, "Found ${keypoints.size()} keypoints")
+                    InternalImageFeatures(
+                        keypoints.toList(),
+                        descriptors,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -188,7 +206,7 @@ private val imageProcessingConf = ImageProcessingConf()
 /**
  * Find a screen in picture, return homography matrix
  */
-fun findReferenceHomography(reference: ImageFeatures, picture: ImageFeatures): Mat? {
+private fun findReferenceHomography(reference: InternalImageFeatures, picture: InternalImageFeatures): Mat? {
     val minMatchedPoints = 20
     if (picture.keypoints.size < minMatchedPoints) {
         Log.w(TAG, "Not enough keypoints points in picture (${picture.keypoints.size})")
@@ -276,17 +294,19 @@ fun findAndWarp(image: Mat, features: ImageFeatures): Mat? {
     // Find homography
     val picFeatures = Mat().use { siftImage ->
         Imgproc.resize(image, siftImage, Size(), siftScale, siftScale, Imgproc.INTER_NEAREST)
-        ImageFeatures.compute(siftImage)
+        InternalImageFeatures.compute(siftImage)
     } ?: return null
 
-    return findReferenceHomography(features, picFeatures)?.use { homography ->
-        val warpWidth = (image.width() * conf.pictureWarpScale).coerceAtMost(conf.pictureMaxWarpWidth.toFloat())
-        val refScale = (warpWidth / features.width).toDouble()
-        rescaleHomography(homography, refScale, siftScale)
+    return features.internalFeatures().use { refFeatures ->
+        findReferenceHomography(refFeatures, picFeatures)?.use { homography ->
+            val warpWidth = (image.width() * conf.pictureWarpScale).coerceAtMost(conf.pictureMaxWarpWidth.toFloat())
+            val refScale = (warpWidth / features.width).toDouble()
+            rescaleHomography(homography, refScale, siftScale)
 
-        // Apply homography
-        val warpedSize = Size(features.width * refScale, features.height * refScale)
-        applyHomography(image, homography, warpedSize)
+            // Apply homography
+            val warpedSize = Size(features.width * refScale, features.height * refScale)
+            applyHomography(image, homography, warpedSize)
+        }
     }
 }
 
@@ -296,9 +316,11 @@ fun findAndWarp(image: Mat, features: ImageFeatures): Mat? {
  * Image is not rescaled.
  */
 fun findCorners(image: Mat, features: ImageFeatures): Array<Point>? {
-    val picFeatures = ImageFeatures.compute(image) ?: return null
-    val homography = findReferenceHomography(features, picFeatures) ?: return null
-
+    val homography = features.internalFeatures().use { refFeatures ->
+        InternalImageFeatures.compute(image)?.use { picFeatures ->
+            findReferenceHomography(refFeatures, picFeatures)
+        }
+    } ?: return null
     Core.invert(homography, homography)  // Invert in place for easier memory management
 
     val width = features.width.toDouble()
@@ -558,13 +580,13 @@ object PHash {
 
 
 /**
- * Decode bytes into a bitmask Mat
+ * Decode bytes into a bitmask ByteArray, ready to be put in a Mat
  */
 fun decodeMask(
     packed: ByteArray,
     height: Int,
     width: Int
-): Mat {
+): ByteArray {
     val pixelCount = height * width
     val pixels = ByteArray(pixelCount)
     require(packed.size == (pixelCount + 7) / 8)
@@ -577,27 +599,25 @@ fun decodeMask(
         pixels[i] = if (bit == 1) 0xFF.toByte() else 0.toByte()
     }
 
-    val mat = Mat(height, width, CvType.CV_8UC1)
-    mat.put(0, 0, pixels)
-    return mat
+    return pixels
 }
 
 
 /**
  * Custom serializer for bitmask, limited to 32x32 currently
  */
-object PackedBitmaskMatSerializer : KSerializer<Mat> {
+object PackedBitmaskSerializer : KSerializer<ByteArray> {
     private const val ROWS = 32
     private const val COLS = 32
 
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("PackedBitmaskMat", PrimitiveKind.STRING)
 
-    override fun serialize(encoder: Encoder, value: Mat) {
+    override fun serialize(encoder: Encoder, value: ByteArray) {
         throw UnsupportedOperationException("Serialization not implemented")
     }
 
-    override fun deserialize(decoder: Decoder): Mat {
+    override fun deserialize(decoder: Decoder): ByteArray {
         val base64String = decoder.decodeString()
         return decodeMask(Base64.decode(base64String), COLS, ROWS)
     }
