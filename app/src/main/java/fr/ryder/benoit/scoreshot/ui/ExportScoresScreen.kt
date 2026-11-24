@@ -29,6 +29,7 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -94,7 +95,7 @@ fun ExportScoresScreen(
     val now by remember { mutableStateOf(Clock.System.now()) }
     var selectedGame by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedScreens = rememberSaveable { mutableStateListOf<String>() }
-    var exportDurationIndex by remember { mutableStateOf<Int>(exportDurationSteps.size - 1) }
+    var exportDurationIndex by remember { mutableIntStateOf(exportDurationSteps.size - 1) }
     var exportUpToPending by rememberSaveable { mutableStateOf(true) }
 
     val exportFilter by remember {

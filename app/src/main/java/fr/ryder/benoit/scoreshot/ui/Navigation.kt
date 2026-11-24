@@ -87,7 +87,7 @@ class Navigator(
         Log.i(TAG, "Navigator: navigate to ${route}")
         val currentStack = backStacks[topLevelRoute] ?: error("Top level stack not found for ${topLevelRoute}")
         if (currentStack.lastOrNull()?.isTransient == true) {
-            currentStack.removeLast()
+            currentStack.removeLastOrNull()
         }
         if (route in backStacks) {
             topLevelRoute = route

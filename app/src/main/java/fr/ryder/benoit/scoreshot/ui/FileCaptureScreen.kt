@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -104,10 +105,10 @@ fun FileCaptureScreen(
 
     setUiState(AppUiState("Capture ${uiState.screen.name}"))
 
-    var entryCount by rememberSaveable { mutableStateOf(0) }  // 0 if not yet initialized
-    var processed by rememberSaveable { mutableStateOf(0) }
-    var skipped by rememberSaveable { mutableStateOf(0) }
-    var errors by rememberSaveable { mutableStateOf(0) }
+    var entryCount by rememberSaveable { mutableIntStateOf(0) }  // 0 if not yet initialized
+    var processed by rememberSaveable { mutableIntStateOf(0) }
+    var skipped by rememberSaveable { mutableIntStateOf(0) }
+    var errors by rememberSaveable { mutableIntStateOf(0) }
     var addedScoreIds = rememberSaveable { mutableStateListOf<Long>() }
 
     val pickFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->

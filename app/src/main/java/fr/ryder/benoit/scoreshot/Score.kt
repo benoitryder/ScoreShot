@@ -149,7 +149,7 @@ object ScoreManager {
             // Allows queries on the main thread for testing convenience
             .allowMainThreadQueries()
             .build()
-		return db
+        return db
     }
 
     @VisibleForTesting
@@ -495,7 +495,7 @@ object ScoreManager {
             val scoreValues = screen.collectInitialPlayerScoreValues(mat, playerIndex)
             Log.d(TAG, "Initial values of score ${scoreId} collected, now save them")
             updateScoreValues(scoreId, scoreValues)
-            Log.i(TAG, "Intial values of score ${scoreId} collected and saved")
+            Log.i(TAG, "Initial values of score ${scoreId} collected and saved")
             scoreValues
         }
         pendingInitialScoreJobs[scoreId] = newJob
