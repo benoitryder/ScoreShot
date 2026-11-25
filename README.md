@@ -2,8 +2,8 @@
 
 Extract score data from pictures of result screens of video games.
 
-*ScoreShot* has been created with arcade games in mind, more specifically rhythm games such as *Dance Dance Revolution*. However, it is fairly generic and could be adapted to virtually any game.
-Nowadays, most arcade cabinets can be connected to the Internet to provide profiles and ranking ladders. But those services are not always provided in all regions of the world. *ScoreShot* provides a way to keep track of one's scores and progression when playing on arcade cabinets without connection services.
+*ScoreShot* has been created with rhythm arcade games in mind, but it is fairly generic and could be adapted to many games.
+It provides a way to keep track of one's scores and progression when playing on arcade cabinets without connection services.
 
 
 ## Installation
@@ -17,9 +17,9 @@ If you don't know the architecture of your device, get the `arm64-v8a` release v
 ## Scope and limitations
 
 - *ScoreShot* is not meant to be a full-fledged score tracker. Collected data can be exported as JSON then feed to an existing platform with advanced tracking features.
-- This project is usable in its current state, but still in development. Forward data compatibility should be ensured, but features and UI are expected to change.
+- Application is in a usable state, but still in development. Forward data compatibility should be ensured.
 - Game specific data is currently bundled directly in the APK, as asset files. It is not possible to add new games and screen without rebuilding the application.
-- This application targets mobile phones. UX will be pretty poor on other devices.
+- Application targets mobile phones. UX will be pretty poor on other devices.
 
 
 ## How it works
@@ -57,6 +57,4 @@ Data is built using Python scripts under `tooling/game/`.
 ## License
 
 This project is licensed under the GPLv3 License.
-
-Pre-built asset bundles are marked CC0 1.0.
 

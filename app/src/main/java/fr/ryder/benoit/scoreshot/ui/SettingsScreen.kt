@@ -226,7 +226,7 @@ fun <T> SettingsChoiceItem(
         trailingContent = {
             Text(
                 text = formatValue(selectedValue),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },

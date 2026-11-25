@@ -471,7 +471,7 @@ object ScoreManager {
     /**
      * Process an image, insert a pending score on success and return its ID
      */
-    suspend fun insertPendingScoreFromImage(bitmap: Bitmap, screen: GameScreen, playerIndex: Int, playedAt: Instant): Result<Long> {
+    suspend fun insertPendingScoreFromImage(bitmap: Bitmap, screen: GameScreen, playerIndex: Int, playedAt: Instant, features: ImageFeatures? = null): Result<Long> {
         return withContext(Dispatchers.Default) {
             val processingStartTime = System.currentTimeMillis()
             Log.i(TAG, "Processing picture ${bitmap.width}x${bitmap.height}")
@@ -479,7 +479,7 @@ object ScoreManager {
             try {
                 // Note: returned features are cached, they don't need to be remembered
                 Log.d(TAG, "Loading picture features")
-                val features = GameManager.loadScreenImageFeatures(screen.featuresId)
+                val features = features ?: GameManager.loadScreenImageFeatures(screen.featuresId)
                 val warped = bitmapToMat(bitmap).use { findAndWarp(it, features) }
                     ?: return@withContext Result.failure(Exception("Failed to find reference screen in picture"))
 

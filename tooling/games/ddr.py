@@ -238,7 +238,7 @@ def create_screen(style: str, game_version: str, player_count: int, **kwargs) ->
             0: "D",
         }),
         FormattedValueElement("stage", "${style}.${song_id}.${difficulty}"),
-        ComputedValueElement("stage_display", """let p = V.difficulty == null ? '?' : (V.difficulty == 'BEGINNER' ? 'BEG' : `${V.difficulty[0]}${V.style}`); `[${p} ${V.level}] ${V.title}`"""),
+        ComputedValueElement("stage_display", """let p = V.difficulty == null ? '?' : (V.difficulty == 'BEGINNER' ? 'BEG' : `${V.difficulty[0]}${V.style}`); `[${p} ${V.level ?? '?'}] ${V.title ?? '???'}`"""),
         ComputedValueElement("grade", """V.failed ? 'E' : V.score_grade"""),
         DatabaseValuesElement(
             "ddr.songs.db", "charts",
@@ -279,6 +279,9 @@ def create_screen(style: str, game_version: str, player_count: int, **kwargs) ->
         # Note: because NG count is not provided, we cannot completely check the step count
         messages_code = """
             const items = []
+            if (V.level != null && (V.level < 1 || V.level > 20)) {
+                items.push({key: "level", message: `Level value is out of range`})
+            }
             if (V.ex_score != null) {
                 const expected = 3 * (V.marvelous + V.ok) + 2 * V.perfect + V.great
                 if (V.ex_score != expected) {

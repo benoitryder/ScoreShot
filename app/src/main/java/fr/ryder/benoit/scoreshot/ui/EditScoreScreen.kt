@@ -287,15 +287,10 @@ class EditScoreViewModel @AssistedInject constructor(
                 }
             }
 
-            _scoreState.update { state.copy(scoreValues = newValues) }
+            // Compute initial messages
+            val messages = state.screen?.computeMessages(newValues) ?: listOf()
 
-            if (state.screen != null) {
-                // Compute initial messages
-                val newMessages = state.screen.computeMessages(state.scoreValues)
-                if (newMessages.isNotEmpty()) {
-                    _scoreState.update { state.copy(messages = newMessages) }
-                }
-            }
+            _scoreState.update { state.copy(scoreValues = newValues, messages = messages) }
         }
     }
 
@@ -1048,7 +1043,6 @@ private fun SearchField(
     var items by remember(element) { mutableStateOf<List<DatabaseTextSearchElement.SearchItem>?>(null) }
     if (expanded && items == null) {
         Log.i(TAG, "Loading search items")
-        //TODO Check it's not called multiple times
         items = element.loadTextItems()
     }
 
@@ -1058,7 +1052,7 @@ private fun SearchField(
         } else {
             items!!
                 .filter { it.text.contains(query, ignoreCase = true) }
-                .take(10)
+                .take(30)
         }
     }
 

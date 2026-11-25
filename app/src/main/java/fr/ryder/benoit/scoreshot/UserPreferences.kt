@@ -41,6 +41,7 @@ data class UserPreferences(
         val screenshotCleanupMinAgeDaysChoices = listOf(
             7 to "1 week",
             30 to "1 month",
+            180 to "6 month",
             365 to "1 year",
         )
 

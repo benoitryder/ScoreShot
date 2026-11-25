@@ -132,6 +132,8 @@ fun FileCaptureScreen(
 
         scope.launch {
             coroutineScope {
+                // Load features once here, because features caching is not protected against cache stampede
+                val features = GameManager.loadScreenImageFeatures(uiState.screen.featuresId)
                 uris.map { uri ->
                     launch {
                         // Don't run in Defaults to avoid parsing multiple score values in parallel. This may cause timeouts
@@ -163,7 +165,7 @@ fun FileCaptureScreen(
                                 return@run FileCaptureResult.SKIPPED to null
                             }
 
-                            ScoreManager.insertPendingScoreFromImage(bitmap, uiState.screen, uiState.playerIndex, playedAt ?: Clock.System.now()).fold(
+                            ScoreManager.insertPendingScoreFromImage(bitmap, uiState.screen, uiState.playerIndex, playedAt ?: Clock.System.now(), features = features).fold(
                                 onSuccess = {
                                     Log.d(TAG, "Image successfully added: ${uri}")
                                     FileCaptureResult.ADDED to it
