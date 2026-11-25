@@ -118,7 +118,7 @@ object SessionTools {
         } else {
             todayFormatter
         }
-        return formatter .format(javaStart)
+        return formatter.format(javaStart)
     }
 
     fun formatTime(instant: Instant): String = TIME_FORMATTER.format(instant.toJavaInstant().atZone(ZoneId.systemDefault()))

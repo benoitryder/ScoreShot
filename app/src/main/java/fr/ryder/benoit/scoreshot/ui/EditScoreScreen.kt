@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -27,6 +28,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.RawOff
+import androidx.compose.material.icons.filled.RawOn
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
@@ -40,6 +43,9 @@ import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.BottomAppBarDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -49,11 +55,19 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.TimePickerDialogDefaults
+import androidx.compose.material3.TimePickerDisplayMode
+import androidx.compose.material3.isInputValid
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -133,7 +147,11 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Instant
+import kotlin.time.toJavaInstant
 
 
 @Serializable
@@ -143,7 +161,11 @@ data class EditScoreRoute(val scoreId: Long) : AppRoute
 data class EditScoreUiState(
     val openDeleteDialog: Boolean = false,
     val photoSaved: Boolean = false,
-)
+    val rawMode: RawMode = RawMode.OFF,
+) {
+    enum class RawMode { ON, OFF, FORCED }
+}
+
 
 sealed interface EditScoreScoreState {
     data object Loading : EditScoreScoreState
@@ -157,6 +179,7 @@ sealed interface EditScoreScoreState {
         val game: Game,
         val screen: GameScreen?,
         val playerIndex: Int?,
+        val playedAt: Instant,
         val favorite: Boolean,
         val image: Bitmap?,
     ) : EditScoreScoreState
@@ -221,6 +244,7 @@ class EditScoreViewModel @AssistedInject constructor(
                     game = game,
                     screen = screen,
                     playerIndex = playerIndex,
+                    playedAt = score.playedAt,
                     favorite = score.favorite,
                     image = null,
                 )
@@ -238,6 +262,11 @@ class EditScoreViewModel @AssistedInject constructor(
             // From here, state won't change, keep
             // Values could technically be updated, but it won't happen in practice
             var state = (_scoreState.value as? ScoreStateContent) ?: return@launch
+
+            // Switch and stick to raw mode if there is no screen
+            if (state.screen == null) {
+                _uiState.update { it.copy(rawMode = EditScoreUiState.RawMode.FORCED) }
+            }
 
             // Get initial score values from image if they are empty
             var newValues = ScoreManager.getInitializedScoreValues(state.score, image).toPersistentMap()
@@ -380,6 +409,15 @@ class EditScoreViewModel @AssistedInject constructor(
         }
     }
 
+    fun setPlayedAt(playedAt: Instant) {
+        (_scoreState.value as? ScoreStateContent)?.let { state ->
+            viewModelScope.launch(Dispatchers.Default) {
+                _scoreState.update { state.copy(playedAt = playedAt) }
+                ScoreManager.updateScorePlayedAt(scoreId, playedAt)
+            }
+        }
+    }
+
     fun toggleFavorite() {
         (_scoreState.value as? ScoreStateContent)?.let { state ->
             viewModelScope.launch(Dispatchers.Default) {
@@ -398,6 +436,17 @@ class EditScoreViewModel @AssistedInject constructor(
 
     fun hideDeleteDialog() {
         _uiState.update { it.copy(openDeleteDialog = false) }
+    }
+
+    fun toggleRawMode() {
+        _uiState.update {
+            val newRawMode = when (it.rawMode) {
+                EditScoreUiState.RawMode.ON -> EditScoreUiState.RawMode.OFF
+                EditScoreUiState.RawMode.OFF -> EditScoreUiState.RawMode.ON
+                EditScoreUiState.RawMode.FORCED -> EditScoreUiState.RawMode.FORCED
+            }
+            it.copy(rawMode = newRawMode)
+        }
     }
 
     suspend fun savePhotoToGallery(context: Context): Boolean {
@@ -558,6 +607,19 @@ fun EditScoreScreen(
                 IconButton(onClick = { viewModel.showDeleteDialog() }) {
                     Icon(Icons.Default.Delete, contentDescription = "Delete")
                 }
+
+                // Switch raw mode
+                IconButton(
+                    enabled = uiState.rawMode != EditScoreUiState.RawMode.FORCED,
+                    onClick = { viewModel.toggleRawMode() },
+                ) {
+                    val icon = if (uiState.rawMode == EditScoreUiState.RawMode.OFF) {
+                        Icons.Default.RawOn
+                    } else {
+                        Icons.Default.RawOff
+                    }
+                    Icon(icon, contentDescription = "Toggle raw mode")
+                }
             },
         ))
     }
@@ -632,19 +694,25 @@ fun EditScoreScreen(
                         },
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    if (state.screen == null) {
-                        Spacer(Modifier.size(8.dp))
-
-                        GameValuesTable(
-                            game = state.game,
-                            scoreValues = state.scoreValues,
-                            onChanges = { viewModel.setScoreValues(it) },
-                        )
-                    } else {
+                    if (uiState.rawMode == EditScoreUiState.RawMode.OFF && state.screen != null) {
                         ScreenElementsTable(
                             screen = state.screen,
                             scoreValues = state.scoreValues,
                             messages = state.messages,
+                            onChanges = { viewModel.setScoreValues(it) },
+                        )
+                    } else {
+                        Spacer(Modifier.size(8.dp))
+
+                        DateTimeField(
+                            title = "Played at",
+                            value = state.playedAt,
+                            onChange = { viewModel.setPlayedAt(it) },
+                        )
+
+                        GameValuesTable(
+                            game = state.game,
+                            scoreValues = state.scoreValues,
                             onChanges = { viewModel.setScoreValues(it) },
                         )
                     }
@@ -1033,4 +1101,87 @@ private fun CommentField(
         singleLine = false,
         onValueChange = { fieldValue = it },
     )
+}
+
+
+private val fullDateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd, HH:mm")
+
+@Composable
+private fun DateTimeField(
+    title: String,
+    value: Instant,
+    onChange: (Instant) -> Unit,
+) {
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+
+    val javaValue = remember(value) { value.toJavaInstant().atZone(ZoneId.systemDefault()) }
+    val formattedDateTime = remember(javaValue) { fullDateFormatter.format(javaValue) }
+
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 8.dp)
+            .fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceAround,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedButton(
+            onClick = { showDatePicker = true },
+            shape = ButtonDefaults.squareShape,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(formattedDateTime)
+        }
+    }
+
+    // It's fine to remember it here; datetime will not be updated from outside
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = value.toEpochMilliseconds())
+    val timePickerState = rememberTimePickerState(initialHour = javaValue.hour, initialMinute = javaValue.minute)
+
+    if (showDatePicker) {
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDatePicker = false
+                        showTimePicker = true
+                    },
+                ) {
+                    Text("OK")
+                }
+            },
+        ) {
+            DatePicker(
+                state = datePickerState,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        }
+    } else if (showTimePicker) {
+        TimePickerDialog(
+            title = { TimePickerDialogDefaults.Title(displayMode = TimePickerDisplayMode.Picker) },
+            onDismissRequest = { showTimePicker = false },
+            confirmButton = {
+                TextButton(
+                    enabled = timePickerState.isInputValid,
+                    onClick = {
+                        showTimePicker = false
+                        // Note: it is not possible to select the exact time during daylight saving switch
+                        val timeOffset = timePickerState.hour * 3600 + timePickerState.minute * 60
+                        datePickerState.selectedDateMillis?.let {
+                            onChange(Instant.fromEpochMilliseconds(it + timeOffset * 1000))
+                        }
+                    },
+                ) {
+                    Text("OK")
+                }
+            }
+        ) {
+            TimePicker(state = timePickerState)
+        }
+    }
 }

@@ -319,6 +319,14 @@ object ScoreManager {
     }
 
     /**
+     * Update date and time of a score
+     */
+    suspend fun updateScorePlayedAt(id: Long, playedAt: Instant) {
+        Log.i(TAG, "Change played datetime of ${id} to ${playedAt}")
+        db.dao.updateScorePlayedAt(id, playedAt)
+    }
+
+    /**
      * Update favorite status of a score
      */
     suspend fun updateScoreFavorite(id: Long, favorite: Boolean) {
