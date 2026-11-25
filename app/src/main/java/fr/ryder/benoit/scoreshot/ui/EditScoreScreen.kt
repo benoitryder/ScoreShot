@@ -26,11 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -463,7 +463,6 @@ fun EditScoreScreen(
                                     viewModel.editScoreSequence.navigateToNext(navigator)
                                 },
                             ) {
-                                viewModel.saveScore()  // Save score if needed
                                 Icon(validateIcon, contentDescription = "Confirm")
                             }
 
@@ -508,7 +507,7 @@ fun EditScoreScreen(
                             IconButton(
                                 onClick = { rescanExpanded = true },
                             ) {
-                                Icon(Icons.Outlined.ImageSearch, contentDescription = "Change player and rescan")
+                                Icon(Icons.Outlined.ImageSearch, contentDescription = "Change player and reset")
                             }
                             ExposedDropdownMenu(
                                 expanded = rescanExpanded,
@@ -517,7 +516,7 @@ fun EditScoreScreen(
                                 if (state?.screen != null) {
                                     for (playerIndex in 0..<state.screen.playerCount) {
                                         DropdownMenuItem(
-                                            text = { Text("P${playerIndex + 1}") },
+                                            text = { Text("Reset for P${playerIndex + 1}") },
                                             onClick = {
                                                 rescanExpanded = false
                                                 viewModel.recollectScoreValues(state.screen, playerIndex)
@@ -557,7 +556,7 @@ fun EditScoreScreen(
 
                 // Delete then go back
                 IconButton(onClick = { viewModel.showDeleteDialog() }) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Delete")
+                    Icon(Icons.Default.Delete, contentDescription = "Delete")
                 }
             },
         ))

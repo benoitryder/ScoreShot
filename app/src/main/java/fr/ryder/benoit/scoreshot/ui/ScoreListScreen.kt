@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -116,6 +118,15 @@ fun ScoreListScreen(
             title = "Scores",
             topActions = {
                 if (selectedScores.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            if (selectedScores.isNotEmpty()) {
+                                navigator.navigate(viewModel.sharedStore.editScoreSequence.multiple(selectedScores)!!)
+                            }
+                        },
+                    ) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit")
+                    }
                     IconButton(onClick = { openDeleteDialog = true }) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete")
                     }
@@ -171,6 +182,11 @@ fun ScoreListScreen(
                                     navigator.navigate(editScoreSequence.multiple(selectedScores)!!)
                                 } else {
                                     navigator.navigate(editScoreSequence.single(entry.value.id))
+                                }
+                            },
+                            onToggleFavorite = {
+                                scope.launch {
+                                    ScoreManager.updateScoreFavorite(entry.value.id, !entry.value.favorite)
                                 }
                             },
                         )
@@ -232,6 +248,7 @@ private fun ScoreListItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onEdit: () -> Unit,
+    onToggleFavorite: () -> Unit,
 ) {
     val expanded = expandedValues != null
     val containerColor = if (selected) {
@@ -253,10 +270,15 @@ private fun ScoreListItem(
             onClick = onClick,
             onLongClick = onLongClick,
             trailingContent = {
-                IconButton(
-                    onClick = onEdit,
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = "Edit")
+                if (entry.validated) {
+                    IconButton(onClick = onToggleFavorite) {
+                        val icon = if (entry.favorite) Icons.Default.Star else Icons.Outlined.StarBorder
+                        Icon(icon, contentDescription = "Favorite")
+                    }
+                } else {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit")
+                    }
                 }
             },
         ) {

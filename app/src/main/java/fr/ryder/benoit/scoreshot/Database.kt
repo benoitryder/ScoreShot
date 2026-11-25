@@ -59,6 +59,7 @@ data class RecentScoreInfo(
     // This is a bit overkill but performance should be fine
     val values: PlayerScoreValues,
     val validated: Boolean,
+    val favorite: Boolean,
 )
 
 @ColumnTypeConverters(Converters::class)
@@ -91,7 +92,7 @@ data class ValidatedScore(
 @Dao
 @DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
 interface ScoreDao {
-    @Query("SELECT id, playedAt, game, score, stage, `values`, validated FROM Score ORDER BY playedAt DESC")
+    @Query("SELECT id, playedAt, game, score, stage, `values`, validated, favorite FROM Score ORDER BY playedAt DESC")
     fun pagedRecentScores(): PagingSource<Int, RecentScoreInfo>
 
     @Query("SELECT * FROM Score WHERE id = :id")

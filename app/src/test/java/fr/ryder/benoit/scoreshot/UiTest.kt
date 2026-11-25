@@ -95,6 +95,8 @@ class UiTest {
         composeRule.waitForIdle()
     }
 
+    fun isFavorite(scoreId: Long): Boolean? = runBlocking { dao.getScore(scoreId)?.favorite }
+
     @Before
     fun init() {
         hiltRule.inject()
@@ -247,11 +249,11 @@ class UiTest {
         // Insert some scores
         val itemIds = runBlocking {
             listOf(
-                dao.insertScore(dummyScore(stage = "STAGE 0")),
+                dao.insertScore(dummyScore(stage = "STAGE 0", validated = false)),
                 dao.insertScore(dummyScore(stage = "STAGE 1", validated = false)),
                 dao.insertScore(dummyScore(stage = "STAGE 2", validated = false)),
-                dao.insertScore(dummyScore(stage = "STAGE 3")),
-                dao.insertScore(dummyScore(stage = "STAGE 4")),
+                dao.insertScore(dummyScore(stage = "STAGE 3", validated = true)),
+                dao.insertScore(dummyScore(stage = "STAGE 4", validated = false)),
             )
         }
 
@@ -262,6 +264,7 @@ class UiTest {
             MainContent(navigator = navigator)
         }
 
+        val topBarEdit = composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(hasTestTag("TopAppBar")))
         val editScreenNext = composeRule.onNode(hasContentDescription("Fill later") or hasContentDescription("Confirm"))
 
         // Get list items
@@ -270,18 +273,40 @@ class UiTest {
 
         // Initial checks
         itemNodes.forEach { it.assertIsDisplayed() }
+        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[0])).assertIsDisplayed()
+        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[1])).assertIsDisplayed()
+        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[2])).assertIsDisplayed()
+        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[3])).assertIsNotDisplayed()
+        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[4])).assertIsDisplayed()
 
         // Select three item
-        itemNodes[4].performTouchInput { longClick() }
-        itemNodes[2].performClick()
+        itemNodes[2].performTouchInput { longClick() }
+        itemNodes[4].performClick()
         itemNodes[1].performClick()
-        // Edit them by clicking on one of the "Edit" buttons
-        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[2])).performClick()
+        // Edit them by clicking on the "Edit" button in the top bar
+        topBarEdit.performClick()
 
         // Check that we go through the 3 screens, in click order
+        assertEquals(EditScoreRoute(itemIds[2]), navigator.currentRoute())
+        editScreenNext.performClick()
         assertEquals(EditScoreRoute(itemIds[4]), navigator.currentRoute())
         editScreenNext.performClick()
+        assertEquals(EditScoreRoute(itemIds[1]), navigator.currentRoute())
+        editScreenNext.performClick()
+        // Back to score list
+        assertEquals(ScoreListRoute, navigator.currentRoute())
+
+        // Select three item
+        itemNodes[2].performTouchInput { longClick() }
+        itemNodes[4].performClick()
+        itemNodes[1].performClick()
+        // Same as before, but by click on the "Edit" button of a selected element
+        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[4])).performClick()
+
+        // Check that we go through the 3 screens, in click order
         assertEquals(EditScoreRoute(itemIds[2]), navigator.currentRoute())
+        editScreenNext.performClick()
+        assertEquals(EditScoreRoute(itemIds[4]), navigator.currentRoute())
         editScreenNext.performClick()
         assertEquals(EditScoreRoute(itemIds[1]), navigator.currentRoute())
         editScreenNext.performClick()
@@ -290,12 +315,61 @@ class UiTest {
 
         // Select two items
         itemNodes[1].performTouchInput { longClick() }
-        itemNodes[3].performClick()
+        itemNodes[2].performClick()
         // Edit another one
-        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[4])).performClick()
+        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[0])).performClick()
 
         // Check that we edit the clicked screen
-        assertEquals(EditScoreRoute(itemIds[4]), navigator.currentRoute())
+        assertEquals(EditScoreRoute(itemIds[0]), navigator.currentRoute())
+    }
+
+    @Test
+    fun testScoreList_toggleFavorite() {
+        val itemIds = runBlocking {
+            listOf(
+                dao.insertScore(dummyScore(stage = "STAGE 0", validated = false, favorite = false)),
+                dao.insertScore(dummyScore(stage = "STAGE 1", validated = false, favorite = true)),
+                dao.insertScore(dummyScore(stage = "STAGE 2", validated = true, favorite = false)),
+                dao.insertScore(dummyScore(stage = "STAGE 3", validated = true, favorite = true)),
+            )
+        }
+
+        val navigator = testMainNavigator()
+        navigator.navigate(ScoreListRoute)
+
+        composeRule.setContent {
+            MainContent(navigator = navigator)
+        }
+
+        val itemFavorite = (1..itemIds.size).map {
+            composeRule.onNode(hasContentDescription("Favorite") and hasAnyAncestor(hasText("STAGE ${it - 1}")))
+        }
+
+        // Check which buttons are displayed (note: icon is not checked
+        itemFavorite[0].assertIsNotDisplayed()
+        itemFavorite[1].assertIsNotDisplayed()
+        itemFavorite[2].assertIsDisplayed()
+        itemFavorite[3].assertIsDisplayed()
+
+        // Check non favorite item
+        composeRule.waitForIdle()
+        assertEquals(false, isFavorite(itemIds[2]))
+        itemFavorite[2].performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, isFavorite(itemIds[2]))
+        itemFavorite[2].performClick()
+        composeRule.waitForIdle()
+        assertEquals(false, isFavorite(itemIds[2]))
+
+        // Already favorite item
+        composeRule.waitForIdle()
+        assertEquals(true, isFavorite(itemIds[3]))
+        itemFavorite[3].performClick()
+        composeRule.waitForIdle()
+        assertEquals(false, isFavorite(itemIds[3]))
+        itemFavorite[3].performClick()
+        composeRule.waitForIdle()
+        assertEquals(true, isFavorite(itemIds[3]))
     }
 
     @Test
@@ -310,22 +384,26 @@ class UiTest {
         }
         val toggleFavorite = composeRule.onNode(hasContentDescription("Favorite"))
 
-        fun isFavorite(scoreId: Long): Boolean? = runBlocking { dao.getScore(scoreId)?.favorite }
-
         // Check non favorite item
         navigator.navigate(EditScoreRoute(item1))
+        composeRule.waitForIdle()
         assertEquals(false, isFavorite(item1))
         toggleFavorite.performClick()
+        composeRule.waitForIdle()
         assertEquals(true, isFavorite(item1))
         toggleFavorite.performClick()
+        composeRule.waitForIdle()
         assertEquals(false, isFavorite(item1))
 
         // Already favorite item
         navigator.navigate(EditScoreRoute(item2))
+        composeRule.waitForIdle()
         assertEquals(true, isFavorite(item2))
         toggleFavorite.performClick()
+        composeRule.waitForIdle()
         assertEquals(false, isFavorite(item2))
         toggleFavorite.performClick()
+        composeRule.waitForIdle()
         assertEquals(true, isFavorite(item2))
     }
 
@@ -346,6 +424,7 @@ class UiTest {
         // Check list of edited pending IDs
         fun checkPendingEdit() {
             for (id in pendingIds) {
+                composeRule.waitForIdle()
                 assertEquals(EditScoreRoute(id), navigator.currentRoute())
                 composeRule.onNode(editScreenFillLater).performClick()
             }
