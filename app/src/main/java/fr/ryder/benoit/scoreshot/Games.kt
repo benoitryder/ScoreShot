@@ -388,7 +388,7 @@ class ImageMatchingElement(
     val key: String,
     val values: List<Item>,
     val imageRect: List<ScreenRect>,
-    val maximumDistance: Int,
+    val maxDistance: Int,
 ) : ScreenElement {
     @Serializable
     class Item(
@@ -415,7 +415,7 @@ class ImageMatchingElement(
 
         Log.d(TAG, "Match image against ${values.size} candidates")
         var bestValue: ScoreValue? = null
-        var minDistance = maximumDistance + 1
+        var minDistance = maxDistance + 1
         data.image.submat(y0, y1, x0, x1).use { PHash.prepare(it) }.use { preparedImage ->
             for (item in values) {
                 val hash = item.maskToMat().use { PHash.computePrepared(preparedImage, it) }

@@ -238,7 +238,7 @@ class ImageMatchingElement(ScreenElement):
     # 1 value for common values, 1 value per player otherwise
     image_rect: list[tuple[float, float, float, float]]
     # Maximum hash distance for a match
-    maximum_distance: int = 12
+    max_distance: int
 
     def __post_init__(self):
         self.type = "imageMatching"

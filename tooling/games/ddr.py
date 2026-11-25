@@ -184,6 +184,7 @@ def create_screen(style: str, game_version: str, player_count: int, **kwargs) ->
             "failed",
             values = [ImageMatchingElement.Item(1, f"ddr/ddr_{version_code}_grade_e.png")],
             image_rect = failed_rect,
+            max_distance = 8,
         ),
         # Recognized text
         TextRecognitionElement("title",      pos=[(0.500, 0.403)], margin=(0.080, 0.023)),
