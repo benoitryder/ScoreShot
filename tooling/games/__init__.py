@@ -64,8 +64,8 @@ def default_as_data(obj) -> dict:
 class GameProp:
     # Human readable name
     display_name: str
-    # Value data format (value will be resolved to either `str` or `int`)
-    format: Literal["str", "int"] = "int"
+    # Value data format
+    format: Literal["str", "int", "bool"] = "int"
     # True if value may be left empty/null
     optional: bool = False
 
@@ -155,7 +155,7 @@ class ConstantValueElement(ScreenElement):
     # Game value key
     key: str
     # Value to set
-    value: str | int
+    value: str | int | bool
 
     def __post_init__(self):
         self.type = "constantValue"
@@ -205,7 +205,7 @@ class ImageMatchingElement(ScreenElement):
     @dataclass
     class Item:
         # Score value
-        value: str | int
+        value: str | int | bool
         # Image file to load
         image_path: Path
 
@@ -225,7 +225,7 @@ class ImageMatchingElement(ScreenElement):
         # Hash value (8 bytes, signed)
         hash: int
         # Score value
-        value: str | int
+        value: str | int | bool
         # Mask applied to the 32x32 image used to compute the hash
         # Serialized as a bitmask, row major 
         mask: bytes | None = None

@@ -46,6 +46,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.BottomAppBarDefaults
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
@@ -57,6 +58,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
@@ -67,6 +69,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TimePickerDialog
 import androidx.compose.material3.TimePickerDialogDefaults
 import androidx.compose.material3.TimePickerDisplayMode
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.isInputValid
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
@@ -97,6 +100,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -115,6 +119,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import fr.ryder.benoit.scoreshot.BoolScoreValue
 import fr.ryder.benoit.scoreshot.DatabaseTextSearchElement
 import fr.ryder.benoit.scoreshot.FieldElement
 import fr.ryder.benoit.scoreshot.Game
@@ -903,13 +908,41 @@ private fun ScoreValueField(
     onChange: (ScoreValue?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val initialText = value?.toString() ?: ""
-    val currentInitialText by rememberUpdatedState(initialText)
-
-    //XXX Use a different warning marker?
     val isError = (!gameProp.optional && value == null) || hasWarning
 
-    if (choices == null) {
+    if (gameProp.format == "bool") {
+        val boolValue: Boolean? = (value as? BoolScoreValue)?.value
+        val state = when (boolValue) {
+            null -> ToggleableState.Indeterminate
+            true -> ToggleableState.On
+            false -> ToggleableState.Off
+        }
+        val colors = if (isError) {
+            CheckboxDefaults.colors(
+                checkedBorderColor = MaterialTheme.colorScheme.error,
+                uncheckedBorderColor = MaterialTheme.colorScheme.error,
+            )
+        } else {
+            CheckboxDefaults.colors()
+        }
+
+        TriStateCheckbox(
+            modifier = modifier,
+            state = state,
+            colors = colors,
+            onClick = {
+                onChange(when (boolValue) {
+                    null -> BoolScoreValue(true)
+                    true -> BoolScoreValue(false)
+                    false -> null
+                })
+            },
+        )
+    } else if (choices == null) {
+        val initialText = value?.toString() ?: ""
+        val currentInitialText by rememberUpdatedState(initialText)
+
+        // Shared code for "int" and "str"
         val isInt = gameProp.format == "int"
         var fieldValue by remember { mutableStateOf(TextFieldValue(initialText)) }
         val textAlign = if (isInt) TextAlign.Right else TextAlign.Left
@@ -959,6 +992,7 @@ private fun ScoreValueField(
             onValueChange = { fieldValue = it }
         )
     } else {
+        val initialText = value?.toString() ?: ""
         var expanded by remember { mutableStateOf(false) }
 
         ExposedDropdownMenuBox(

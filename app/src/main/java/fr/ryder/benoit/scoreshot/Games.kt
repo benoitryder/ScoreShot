@@ -675,6 +675,9 @@ private fun parseScoreValueText(text: String?, format: String, choices: Map<Stri
         } catch (_: NumberFormatException) {
             null
         }
+    } else if (format == "bool") {
+        Log.w(TAG, "Invalid attempt to parse a 'bool' value from text")
+        null
     } else if (choices != null) {
         var best: String? = null
         var limit = (text.length / 2).coerceAtLeast(1)
@@ -1025,6 +1028,7 @@ private fun collectDatabaseResults(cursor: Cursor, gameProps: MergedGameProps, r
             when (gameProps[key]?.format) {
                 "str" -> onValue(key, StringScoreValue(cursor.getString(i)))
                 "int" -> onValue(key, IntScoreValue(cursor.getInt(i)))
+                "bool" -> onValue(key, BoolScoreValue(cursor.getInt(i) == 0))
                 null -> Log.e(TAG, "Database result field '${key}' is not a game prop field")
                 else -> Log.e(TAG, "Unexpected format for screen value '${key}'")
             }

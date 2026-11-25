@@ -36,6 +36,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.encodeToStream
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
@@ -78,6 +80,11 @@ data class IntScoreValue(val value: Int) : ScoreValue {
     override fun toString(): String = value.toString()
 }
 
+@Serializable
+data class BoolScoreValue(val value: Boolean) : ScoreValue {
+    override fun toString(): String = value.toString()
+}
+
 object ScoreValueSerializer : KSerializer<ScoreValue> {
     override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("ScoreValue", PrimitiveKind.STRING)
 
@@ -87,6 +94,7 @@ object ScoreValueSerializer : KSerializer<ScoreValue> {
         val element = when (value) {
             is StringScoreValue -> JsonPrimitive(value.value)
             is IntScoreValue -> JsonPrimitive(value.value)
+            is BoolScoreValue -> JsonPrimitive(value.value)
         }
         encoder.encodeJsonElement(element)
     }
@@ -98,6 +106,7 @@ object ScoreValueSerializer : KSerializer<ScoreValue> {
         return when {
             primitive.isString -> StringScoreValue(primitive.content)
             primitive.intOrNull != null -> IntScoreValue(primitive.int)
+            primitive.booleanOrNull != null -> BoolScoreValue(primitive.boolean)
             else -> throw SerializationException("Unexpected value type")
         }
     }
