@@ -389,6 +389,7 @@ class ImageMatchingElement(
     val values: List<Item>,
     val imageRect: List<ScreenRect>,
     val maxDistance: Int,
+    val defaultValue: ScoreValue? = null,
 ) : ScreenElement {
     @Serializable
     class Item(
@@ -429,11 +430,12 @@ class ImageMatchingElement(
         }
 
         if (bestValue == null) {
-            Log.d(TAG, "No suitable hash found")
+            Log.d(TAG, "No suitable hash found, use default: ${defaultValue}")
+            scoreValues[key] = defaultValue
         } else {
             Log.d(TAG, "Best hash at distance ${minDistance}, value ${bestValue}")
+            scoreValues[key] = bestValue
         }
-        scoreValues[key] = bestValue
     }
 }
 

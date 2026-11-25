@@ -239,6 +239,8 @@ class ImageMatchingElement(ScreenElement):
     image_rect: list[tuple[float, float, float, float]]
     # Maximum hash distance for a match
     max_distance: int
+    # Default value, if no item matched
+    default_value: str | int | bool | None = None
 
     def __post_init__(self):
         self.type = "imageMatching"
