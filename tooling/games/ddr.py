@@ -1,8 +1,11 @@
 """
 Dance Dance Revolution
 
-Expected data files, not provide in the repository
-- ddr/ddr_a_grade_e.png -- sprite of the "E" grade letter (with transparency)
+Expected data/ files, not provided in the repository
+- ddr/ddr_a.ref.jpg -- reference screenshot of DDR A result screen, no special constraints
+- ddr/ddr_a20.ref.jpg -- reference screenshot of DDR A20 result screen, no special constraints
+- ddr/ddr_a_grade_e.png -- sprite of the "E" grade letter (with transparency) from DDR A
+- ddr/ddr_a20_grade_e.png -- sprite of the "E" grade letter (with transparency) from DDR A20
 - ddr/songs-ddr.json ddr/charts-ddr-sp.json ddr/charts-ddr-dp.json -- files from `https://github.com/zkldi/Tachi/blob/main/db/seeds/`
 - ddr/jackets/<song_id>.jpg -- jacket image of songs
 
@@ -140,8 +143,8 @@ def build_assets(output_dir: Path, force: bool) -> None:
         #TODO Add a timestamp to the name, to force cache refresh from the app
         build_database(db_path)
 
-    build_features_file(output_dir, "ddr/ddr_a.vs.jpg", scale=0.5, force=force)
-    build_features_file(output_dir, "ddr/ddr_a20.1p.jpg", scale=0.5, force=force)
+    build_features_file(output_dir, "ddr/ddr_a.ref.jpg", scale=0.5, force=force)
+    build_features_file(output_dir, "ddr/ddr_a20.ref.jpg", scale=0.5, force=force)
 
 
 def create_screen(style: str, game_version: str, player_count: int, **kwargs) -> GameScreen:

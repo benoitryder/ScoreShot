@@ -82,8 +82,6 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "test-runner" }
 androidx-test-ext-junit-ktx = { group = "androidx.test.ext", name = "junit-ktx", version.ref = "test-ext-junit-ktx" }
 androidx-test-monitor = { group = "androidx.test", name = "monitor", version.ref = "test-monitor" }
-# Note: same as 'opencv' above
-opencv-android = { module = "org.opencv:opencv", version.ref = "opencv" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

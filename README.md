@@ -54,6 +54,42 @@ Game specific data is composed of:
 Data is built using Python scripts under `tooling/game/`.
 
 
+## How to build
+
+### ppocr-sdk dependency
+
+- Get [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) v3.7.0 (from a clone or release archive)
+- Apply `PaddleOCR.patch` to *PaddleOCR* source
+- Copy `deploy/ppocr-android/ppocr-sdk/` from *PaddleOCR* to *ScoreShot* repository root
+
+Download models from *PaddleOCR* (PP-OCRv6 tiny, links obtained from [here](https://github.com/PaddlePaddle/PaddleOCR/blob/main/docs/version3.x/inference_deployment/cross_platform/android_deployment.en.md))
+- [Detection model](https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_tiny_det_onnx_infer.tar)
+- [Recognition model](https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv6_tiny_rec_onnx_infer.tar)
+
+Copy files to `ppocr-sdk/src/main/assets/models/` (create directories as needed)
+- From `PP-OCRv6_tiny_det_onnx_infer.tar` copy `inference.onnx` to `det/`
+- From `PP-OCRv6_tiny_rec_onnx_infer.tar` copy `inference.onnx` and `inference.yml`to `recet/`
+
+### Game data
+
+Specific game data requires resources not provided in this repository.
+They include files freely available but also assets from games themselves.
+Check *expected data* comments at the beginning of `tooling/games/*.py`.
+
+To build the game data files run:
+```
+uv run python3 -m tooling assets
+```
+This will install required Python dependency and generate the asset files.
+Game data files are put in `app/src/main/assets/games/`.
+
+### ScoreShot build
+
+*ScoreShot* can be built normally using Gradle or *Android Studio*.
+
+When using Gradle, target ABIs can be set using `-PtargetAbi=<archs>`. For instance: `-PtargetAbi=arm64-v8a,armeabi-v7a`.
+
+
 ## License
 
 This project is licensed under the GPLv3 License.

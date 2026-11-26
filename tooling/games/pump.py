@@ -1,5 +1,9 @@
 """
 Pump It Up (unfinished, unknown state)
+
+Expected data/ files, not provided in the repository
+- pump.png -- reference screenshot of Pump It Up result screen
+
 """
 from pathlib import Path
 
