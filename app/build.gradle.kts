@@ -29,6 +29,8 @@ android {
 
     buildTypes {
         release {
+            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
+            manifestPlaceholders["appRoundIcon"] = "@mipmap/ic_launcher_round"
             optimization {
                 enable = false
             }
@@ -37,6 +39,11 @@ android {
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
             )
+        }
+        debug {
+            manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_debug"
+            manifestPlaceholders["appRoundIcon"] = "@mipmap/ic_launcher_round_debug"
+            applicationIdSuffix = ".debug"
         }
     }
     compileOptions {
