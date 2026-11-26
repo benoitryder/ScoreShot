@@ -671,7 +671,15 @@ private fun parseScoreValueText(text: String?, format: String, choices: Map<Stri
     return if (text == null) {
         null
     } else if (format == "int") {
-        val numText = text.replace("O", "0").replace("I", "1").replace(",", "").replace(".", "").replace("'", "")
+        val numText =text
+            // Replace easy mistakes
+            .replace("O", "0")
+            .replace("I", "1")
+            // Ignore small characters sometimes found between digits
+            .filter { it !in ",.'_" }
+            // Ignore obviously invalid character at the edges
+            // Don't ignore letters: they can be mis-recognized digits
+            .trim { !it.isLetterOrDigit() }
         try {
             IntScoreValue(numText.toInt())
         } catch (_: NumberFormatException) {
