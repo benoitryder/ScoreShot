@@ -17,6 +17,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.collect
@@ -38,6 +40,7 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
@@ -47,6 +50,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
@@ -184,25 +188,27 @@ object ScoreManager {
         val game: String?,
         val screens: List<String>,  // Not filtered if empty
         val begin: Instant?,
-        val upToPending: Boolean,
+        val validated: Validated?,
     ) {
+        enum class Validated { ALL, UP_TO_PENDING }
+
         suspend fun end(): Instant? {
-            return if (upToPending) db.dao.firstPendingDate() else null
+            return if (validated == Validated.UP_TO_PENDING) db.dao.firstPendingDate() else null
         }
     }
 
     /**
-     * Streams a specific table cursor into a clean JSON array file.
-     * Must be called from a background thread (e.g., Dispatchers.IO)
+     * Export scores to a JSON file.
      */
     suspend fun exportScoresToJson(stream: OutputStream, filter: ExportFilter): Unit = withContext(Dispatchers.IO) {
+        Log.d(TAG, "Export scores with filter ${filter}")
         val json = Json
         stream.write("[".toByteArray(Charsets.UTF_8))
         var firstItem = true
         //XXX values are not iterated on but collected all at once.
         // Alternative is to use pagination under the hood.
         // Current behavior should be fine for actual use cases.
-        val scores = db.dao.filteredValidatedScores(filter.game, filter.screens, filter.begin, filter.end())
+        val scores = db.dao.filteredScores(filter.game, filter.screens, filter.validated != null, filter.begin, filter.end())
         for (score in scores) {
             if (firstItem) {
                 firstItem = false
@@ -212,6 +218,54 @@ object ScoreManager {
             json.encodeToStream(score, stream)
         }
         stream.write("]".toByteArray(Charsets.UTF_8))
+    }
+
+    data class ImportResult(
+        var added: Int = 0,
+        var skipped: Int = 0,
+        var errors: Int = 0,
+    )
+
+    /**
+     * Import scores from a JSON file.
+     */
+    suspend fun importScoresFromJson(stream: InputStream): ImportResult = withContext(Dispatchers.IO) {
+        val entries = Json.decodeFromStream<List<ExportedScore>>(stream)
+        Log.i(TAG, "Importing ${entries.size} scores")
+
+        val result = ImportResult()
+        for (@Suppress("DestructuringDeclaration") entry in entries) {
+            try {
+                if (ScoreManager.existsAtTime(entry.game, entry.playedAt)) {
+                    Log.d(TAG, "Skip duplicate score for game ${entry.game} at time ${entry.playedAt}")
+                    result.skipped += 1
+                    continue
+                }
+
+                // Don't check if game, screen, etc. are valid
+                // Application should be robust to unknown values in game they change
+                val score = Score(
+                    id = 0,
+                    playedAt = entry.playedAt,
+                    game = entry.game,
+                    score = scoreFromValues(entry.values),
+                    stage = stageFromValues(entry.values),
+                    values = entry.values,
+                    validated = entry.validated,
+                    favorite = entry.favorite,
+                    screen = entry.screen,
+                    playerIndex = entry.playerIndex,
+                )
+                db.dao.insertScore(score)
+                result.added += 1
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                Log.e(TAG, "Failed to import score: ${e}")
+                Log.e(TAG, "    entry: ${e}")
+                result.errors += 1
+            }
+        }
+        result
     }
 
     /**
@@ -272,8 +326,8 @@ object ScoreManager {
     /**
      * Return validated scores matching filters
      */
-    suspend fun filteredValidatedScoresCount(filter: ExportFilter): Int {
-        return db.dao.filteredValidatedScoresCount(filter.game, filter.screens, filter.begin, filter.end())
+    suspend fun filteredScoresCount(filter: ExportFilter): Int {
+        return db.dao.filteredScoresCount(filter.game, filter.screens, filter.validated != null, filter.begin, filter.end())
     }
 
     /**

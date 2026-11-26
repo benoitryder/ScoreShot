@@ -1,5 +1,3 @@
-@file:OptIn(FlowPreview::class)
-
 package fr.ryder.benoit.scoreshot.ui
 
 import android.util.Log
@@ -49,9 +47,10 @@ import fr.ryder.benoit.scoreshot.ScoreManager
 import fr.ryder.benoit.scoreshot.TAG
 import jakarta.inject.Inject
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -96,6 +95,7 @@ fun ExportScoresScreen(
     var selectedGame by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedScreens = rememberSaveable { mutableStateListOf<String>() }
     var exportDurationIndex by remember { mutableIntStateOf(exportDurationSteps.size - 1) }
+    var exportOnlyValidated by rememberSaveable { mutableStateOf(true) }
     var exportUpToPending by rememberSaveable { mutableStateOf(true) }
 
     val exportFilter by remember {
@@ -104,7 +104,13 @@ fun ExportScoresScreen(
                 game = selectedGame,
                 screens = selectedScreens,
                 begin = exportDurationSteps.getOrNull(exportDurationIndex)?.first?.let { now - it },
-                upToPending = exportUpToPending,
+                validated = if (!exportOnlyValidated) {
+                    null
+                } else if (exportUpToPending) {
+                    ScoreManager.ExportFilter.Validated.UP_TO_PENDING
+                } else {
+                    ScoreManager.ExportFilter.Validated.ALL
+                },
             )
         }
     }
@@ -116,7 +122,7 @@ fun ExportScoresScreen(
     )
 
     val filteredCount by produceState(initialValue = 0, exportFilter) {
-        value = ScoreManager.filteredValidatedScoresCount(exportFilter)
+        value = ScoreManager.filteredScoresCount(exportFilter)
     }
 
     val pickExportFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -180,15 +186,28 @@ fun ExportScoresScreen(
         HorizontalDivider()
 
         ListItem(
+            onClick = { exportOnlyValidated = !exportOnlyValidated },
+            trailingContent = {
+                Switch(
+                    checked = exportOnlyValidated,
+                    onCheckedChange = { exportOnlyValidated = !exportOnlyValidated },
+                )
+            },
+        ) {
+            Text("Export only validated scores")
+        }
+
+        ListItem(
             onClick = { exportUpToPending = !exportUpToPending },
             trailingContent = {
                 Switch(
                     checked = exportUpToPending,
+                    enabled = exportOnlyValidated,
                     onCheckedChange = { exportUpToPending = !exportUpToPending },
                 )
             },
         ) {
-            Text("Export up to non-validated scores")
+            Text("Export up to first non-validated score")
         }
 
         ListItem(
@@ -236,7 +255,9 @@ fun ExportScoresScreen(
             contentPadding = ButtonDefaults.contentPaddingFor(buttonSize),
             enabled = filteredCount > 0,
             onClick = {
-                pickExportFileLauncher.launch("scoreshot-export.json")
+                val gameSuffix = selectedGame?.let { "-${selectedGame}" } ?: ""
+                val dateSuffix = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+                pickExportFileLauncher.launch("scoreshot-export${gameSuffix}-${dateSuffix}.json")
             },
         ) {
             Text("Export as JSON")

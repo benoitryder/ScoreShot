@@ -221,34 +221,10 @@ fun FileCaptureScreen(
 
             Spacer(Modifier.size(18.dp))
 
-            @Composable
-            fun colorOrDimmed(value: Int, color: Color): Color {
-                return if (value > 0) {
-                    color
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            }
-
-            Text(text = buildAnnotatedString {
-                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) { append("Processed: ") }
-                append("${processed} / ${entryCount}")
-            })
-
-            Text(text = buildAnnotatedString {
-                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) { append("Added: ") }
-                withStyle(style = SpanStyle(color = colorOrDimmed(addedScoreIds.size, MaterialTheme.colorScheme.onSurface))) { append("${addedScoreIds.size}") }
-            })
-
-            Text(text = buildAnnotatedString {
-                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) { append("Skipped: ") }
-                withStyle(style = SpanStyle(color = colorOrDimmed(skipped, MaterialTheme.colorScheme.onSurface))) { append("${skipped}") }
-            })
-
-            Text(text = buildAnnotatedString {
-                withStyle(style = SpanStyle(fontWeight = FontWeight.Bold)) { append("Errors: ") }
-                withStyle(style = SpanStyle(color = colorOrDimmed(errors, MaterialTheme.colorScheme.error))) { append("${errors}") }
-            })
+            LabelAndValue("Processed", "${processed} / ${entryCount}")
+            LabelAndValue("Added", "${addedScoreIds.size}", colorOrDimmed(addedScoreIds.size, MaterialTheme.colorScheme.onSurface))
+            LabelAndValue("Skipped", "${skipped}", colorOrDimmed(skipped, MaterialTheme.colorScheme.onSurface))
+            LabelAndValue("Errors", "${errors}", colorOrDimmed(errors, MaterialTheme.colorScheme.error))
 
             Spacer(Modifier.size(18.dp))
 

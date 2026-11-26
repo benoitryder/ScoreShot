@@ -160,6 +160,12 @@ fun MainContent(
                     snackbarHostState,
                 )
             }
+            is ImportScoresRoute -> NavEntry(key) {
+                ImportScoresScreen(
+                    setUiState,
+                    navigator,
+                )
+            }
         }
     }
 

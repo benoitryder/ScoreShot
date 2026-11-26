@@ -79,10 +79,11 @@ data class UpdateScoreValuesData(
 
 @Serializable
 @ColumnTypeConverters(Converters::class)
-data class ValidatedScore(
+data class ExportedScore(
     val playedAt: Instant,
     val game: String,
     val values: PlayerScoreValues,
+    val validated: Boolean,
     val favorite: Boolean,
     val screen: String?,
     val playerIndex: Int?,
@@ -115,27 +116,27 @@ interface ScoreDao {
 
     // Note: end is exclusive, required to filter on `firstPendingDate()`
     @Query("""
-        SELECT playedAt, game, `values`, favorite, screen, playerIndex FROM Score
-        WHERE validated = 1
-          AND (:game IS NULL OR game = :game)
+        SELECT playedAt, game, `values`, validated, favorite, screen, playerIndex FROM Score
+        WHERE (:game IS NULL OR game = :game)
           AND (:filterScreens = 0 OR screen IN (:screens))
+          AND (:validatedOnly = 0 OR validated = 1)
           AND (:begin IS NULL OR playedAt >= :begin)
           AND (:end IS NULL OR playedAt < :end)
         ORDER BY playedAt
     """)
-    fun filteredValidatedScores(game: String?, screens: List<String>, begin: Instant?, end: Instant?, filterScreens: Boolean = screens.isNotEmpty()): List<ValidatedScore>
+    fun filteredScores(game: String?, screens: List<String>, validatedOnly: Boolean, begin: Instant?, end: Instant?, filterScreens: Boolean = screens.isNotEmpty()): List<ExportedScore>
 
     // Note: end is exclusive, required to filter on `firstPendingDate()`
     @Query("""
         SELECT COUNT(*) FROM Score
-        WHERE validated = 1
-          AND (:game IS NULL OR game = :game)
+        WHERE (:game IS NULL OR game = :game)
           AND (:filterScreens = 0 OR screen IN (:screens))
+          AND (:validatedOnly = 0 OR validated = 1)
           AND (:begin IS NULL OR playedAt >= :begin)
           AND (:end IS NULL OR playedAt < :end)
         ORDER BY playedAt
     """)
-    suspend fun filteredValidatedScoresCount(game: String?, screens: List<String>, begin: Instant?, end: Instant?, filterScreens: Boolean = screens.isNotEmpty()): Int
+    suspend fun filteredScoresCount(game: String?, screens: List<String>, validatedOnly: Boolean, begin: Instant?, end: Instant?, filterScreens: Boolean = screens.isNotEmpty()): Int
 
     @Insert
     suspend fun insertScore(score: Score): Long
