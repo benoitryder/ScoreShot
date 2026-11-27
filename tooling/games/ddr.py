@@ -302,6 +302,8 @@ def create_screen(style: str, game_version: str, player_count: int, **kwargs) ->
                 if (V.score != expected) {
                     items.push({key: "score", message: `Score does not match judgements (expect ${expected})`})
                 }
+            } else if (V.song_id != null && V.difficulty != null) {
+                items.push({key: null, message: 'Unknown step count for this chart, score not fully checked'})
             }
             JSON.stringify(items)
         """,
