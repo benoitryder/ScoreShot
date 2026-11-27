@@ -132,6 +132,15 @@ fun ScoreListScreen(
                     }
                 }
             },
+            onBack = {
+                // Empty selection if active, otherwise go back
+                if (selectedScores.isEmpty()) {
+                    navigator.goBack()
+                } else {
+                    selectedScores.clear()
+                }
+
+            }
         ))
     }
 

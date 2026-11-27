@@ -79,6 +79,7 @@ data class AppUiState(
     val title: String,
     val topActions: @Composable RowScope.() -> Unit = {},
     val bottomBar: (@Composable () -> Unit)? = null,  // NavBar if none
+    val onBack: (() -> Unit)? = null,  // goBack() if none
 )
 
 
@@ -174,6 +175,8 @@ fun MainContent(
         MainNavBar(navigator)
     }
 
+    val onBack = uiState.onBack ?: { navigator.goBack() }
+
     ScoreShotTheme {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -183,7 +186,9 @@ fun MainContent(
                     colors = appBarColors(),
                     title = { Text(uiState.title) },
                     navigationIcon = {
-                        IconButton(onClick = { navigator.goBack() }) {
+                        IconButton(
+                          onClick = onBack,
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back"
@@ -200,7 +205,7 @@ fun MainContent(
                     .fillMaxSize()
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding),
-                onBack = { navigator.goBack() },
+                onBack = onBack,
                 entries = navigatorEntries,
             )
         }
