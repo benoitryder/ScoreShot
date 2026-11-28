@@ -9,12 +9,18 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
+import androidx.javascriptengine.EvaluationFailedException
 import androidx.javascriptengine.JavaScriptIsolate
 import androidx.javascriptengine.JavaScriptSandbox
+import androidx.javascriptengine.SandboxDeadException
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -26,6 +32,7 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.min
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.toJavaInstant
 import kotlin.time.toKotlinInstant
@@ -142,6 +149,31 @@ object JavaScriptProvider {
     private suspend fun getSandbox(): JavaScriptSandbox = sandboxFuture.await()
 }
 
+// Multiple JavaScript computations may be queued. Use a mutex to ensure timeout is properly accounted for.
+private val javaScriptMutex = Mutex()
+private val javaScriptTimeout = 3.seconds
+
+/**
+ * Execute JavaScript code, internal method with all the wrapping
+ */
+suspend fun JavaScriptIsolate.safeEvaluateJavascript(code: String): String? {
+    return try {
+        javaScriptMutex.withLock {
+            withTimeout(javaScriptTimeout) {
+                evaluateJavaScriptAsync(code).await()
+            }
+        }
+    } catch (e: SandboxDeadException) {
+        Log.e(TAG, "Failed to compute score value: sandbox died")
+        null
+    } catch (e: EvaluationFailedException) {
+        Log.e(TAG, "Failed to compute score value, evaluation failed: ${e.message}")
+        null
+    } catch(_: TimeoutCancellationException) {
+        Log.e(TAG, "Failed to compute score value: timeout")
+        null
+    }
+}
 
 
 val writeExternalStorageSupported: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q

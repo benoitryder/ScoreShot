@@ -129,7 +129,7 @@ fun HomeScreen(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-        Row() {
+        Row {
           FilledTonalButton(
               onClick = dropUnlessResumed { navigator.navigate(ExportScoresRoute) },
           ) {

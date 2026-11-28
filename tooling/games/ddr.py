@@ -29,6 +29,7 @@ from . import (
     FieldElement,
     FormattedValueElement,
     Game,
+    GameExporter,
     GameProp,
     GameScreen,
     ImageMatchingElement,
@@ -311,6 +312,58 @@ def create_screen(style: str, game_version: str, player_count: int, **kwargs) ->
     )
 
 
+def create_exporter(style: str, game_version: str) -> GameExporter:
+    version_code = game_version.lower()
+    meta_json = json.dumps({
+        "game": "ddr",
+        "playtype": style,
+        "service": "ScoreShot",
+        "version": version_code,
+    })
+
+    return GameExporter(
+        id = f"tachi_ddr_{style.lower()}_{version_code}",
+        name = f"Tachi DDR {game_version} ({style})",
+        filter_values = {"style": style, "game_version": game_version},
+        header = f'{{"meta":{meta_json},"scores":[',
+        footer = ']}',
+        score_separator = ",",
+        score_code = """
+            let lamp = 'CLEAR';
+            if (V.grade == 'E') lamp = 'FAILED';
+            else if (V.miss == 0) {
+                lamp = (() => {
+                    if (V.good > 0) return '';
+                    if (V.great > 0) return 'GREAT ';
+                    if (V.perfect > 0) return 'PERFECT ';
+                    return 'MARVELOUS ';
+                })() + 'FULL COMBO';
+            }
+            JSON.stringify({
+                score: V.score,
+                lamp: lamp,
+                matchType: "inGameID",
+                identifier: `${V.song_id}`,
+                difficulty: V.difficulty,
+                timeAchieved: S.playedAt,
+                judgements: {
+                    MARVELOUS: V.marvelous,
+                    PERFECT: V.perfect,
+                    GREAT: V.great,
+                    GOOD: V.good,
+                    MISS: V.miss,
+                    OK: V.ok,
+                },
+                optional: {
+                    exScore: V.ex_score,
+                    maxCombo: V.combo,
+                },
+                comment: V.comment,
+            })
+        """,
+    )
+
+
 register_game(
     Game(
         id = "ddr",
@@ -382,6 +435,11 @@ register_game(
             game_version = "A20",
             player_count = 2,
         ),
+    ],
+    [
+        create_exporter(style, version)
+        for version in ("A", "A20")
+        for style in STYLES
     ],
 )
 

@@ -198,26 +198,28 @@ object ScoreManager {
     }
 
     /**
-     * Export scores to a JSON file.
+     * Export scores to a JSON file using the default exporter or a game exporter
      */
-    suspend fun exportScoresToJson(stream: OutputStream, filter: ExportFilter): Unit = withContext(Dispatchers.IO) {
-        Log.d(TAG, "Export scores with filter ${filter}")
-        val json = Json
-        stream.write("[".toByteArray(Charsets.UTF_8))
-        var firstItem = true
+    suspend fun exportScores(stream: OutputStream, filter: ExportFilter, exporter: GameExporter?): Int = withContext(Dispatchers.IO) {
+        Log.i(TAG, "Export scores with ${exporter?.let { "exporter ${it.id}" } ?: "default exporter"} and filter ${filter}")
+
+        var filter = filter
+        if (exporter != null) {
+            if (filter.game == null) {
+              filter = filter.copy(game = exporter.gameId)
+            } else {
+              require(exporter.gameId == filter.game)
+            }
+        }
+
         //XXX values are not iterated on but collected all at once.
         // Alternative is to use pagination under the hood.
         // Current behavior should be fine for actual use cases.
         val scores = db.dao.filteredScores(filter.game, filter.screens, filter.validated != null, filter.begin, filter.end())
-        for (score in scores) {
-            if (firstItem) {
-                firstItem = false
-            } else {
-                stream.write(",".toByteArray(Charsets.UTF_8))
-            }
-            json.encodeToStream(score, stream)
-        }
-        stream.write("]".toByteArray(Charsets.UTF_8))
+        Log.d(TAG, "Filtered ${scores.size} scores to export")
+        val count = (exporter ?: DefaultExporter).export(stream, scores)
+        Log.d(TAG, "Actually exported ${count} scores")
+        count
     }
 
     data class ImportResult(
@@ -577,4 +579,3 @@ object ScoreManager {
         return newJob
     }
 }
-

@@ -70,6 +70,7 @@ class UiTest {
             ),
             details = listOf("magic"),
             screens = listOf("dummy.screen"),
+            exporters = listOf(),
         ),
     )
 

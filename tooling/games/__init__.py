@@ -2,6 +2,9 @@
 Elements to define games and screens
 
 Most elements are Python equivalents of Kotlin classes.
+
+Javascript MUST return string values. 
+When working on a score, score values are set on a global `V` object.
 """
 import base64
 import dataclasses
@@ -351,6 +354,43 @@ class GameScreen:
 
 
 @dataclass
+class GameExporter:
+    # Exporter unique identifier
+    id: str
+    # Exporter name (human readable)
+    name: str
+    # Filter on score values; only score with matching values will be exported
+    filter_values: dict[str, str | int | bool]
+    # Content added before scores
+    header: str
+    # Content added after scores
+    footer: str
+    # Content placed between scores
+    score_separator: str
+    # Javascript code that generate a single score from its values
+    # An additional global object `S` is set with the following properties:
+    # - playedAt: time at which the score was played, UNIX timestamp in milliseconds
+    score_code: str
+    # Game identifier (set by `register_game()` to match `Game.id`)
+    game_id: str = ""
+
+    def __post_init__(self):
+        assert "." not in self.id, "'.' not allowed in IDs"
+        self.score_code = textwrap.dedent(self.score_code).strip()
+
+    def dump_file(self, path: Path) -> None:
+        with open(path, "w") as f:
+            return json.dump(as_data(self), f)
+
+    def write_asset_files(self, output_dir: Path, force: bool):
+        # Always forcily rewrite `.exporter.json` as it's quite fast
+        path = f"{self.id}.exporter.json"
+        print(f"Generate exporter file {path}")
+        with open(output_dir / path, "w") as f:
+            return json.dump(as_data(self), f)
+
+
+@dataclass
 class Game:
     # Game unique identifier
     id: str
@@ -372,6 +412,8 @@ class Game:
     asset_builder: Callable[[Path, bool], None] | None = None
     # List of screen IDs using this game, in expected order (set by `register_game()`)
     screens: list[str] | None = None
+    # List of exporter IDs using this game, in expected order (set by `register_game()`)
+    exporters: list[str] | None = None
 
     def __post_init__(self):
         assert "score" in self.props, "Missing 'score' value"
@@ -404,17 +446,22 @@ class Game:
 # Games indexed, by their ID, filled by `register_games()`
 GAMES: dict[str, Game] = {}
 
-# Game screens, indexed by their ID, filled by `register_game_screens()`
+# Game screens, indexed by their ID, filled by `register_game()`
 GAME_SCREENS: dict[str, GameScreen] = {}
 
+# Game exporters, indexed by their ID, filled by `register_game()`
+GAME_EXPORTERS: dict[str, GameExporter] = {}
 
-def register_game(game: Game, screens: list[GameScreen]):
+def register_game(game: Game, screens: list[GameScreen], exporters: list[GameExporter]):
     """Register a game and its screens, finalize their interdependent values"""
     if game.id in GAMES:
         raise ValueError(f"Duplicate game ID: {game.id}")
     if game.screens is not None:
-        raise ValueError(f"Screens has been manually set on game {game.id}")
+        raise ValueError(f"Screens have been manually set on game {game.id}")
+    if game.exporters is not None:
+        raise ValueError(f"Exporters have been manually set on game {game.id}")
     game.screens = [screen.id for screen in screens]
+    game.exporters = [exporter.id for exporter in exporters]
     GAMES[game.id] = game
 
     for screen in screens:
@@ -424,6 +471,15 @@ def register_game(game: Game, screens: list[GameScreen]):
             raise ValueError(f"Game ID has been manually set on screen {screen.id}")
         screen.game_id = game.id
         GAME_SCREENS[screen.id] = screen
+
+    for exporter in exporters:
+        if exporter.id in GAME_EXPORTERS:
+            raise ValueError(f"Duplicate game exporter ID: {exporter.id}")
+        if exporter.game_id:
+            raise ValueError(f"Game ID has been manually set on exporter {exporter.id}")
+        exporter.game_id = game.id
+        GAME_EXPORTERS[exporter.id] = exporter
+
 
 
 def open_data_image(path: Path) -> Image:
@@ -474,6 +530,11 @@ def build_game_assets(output_dir: Path, game_id: str, force: bool) -> None:
         features_path = f"{screen.features_id}.features.gz"
         if not (output_dir / features_path).exists():
             print(f"WARNING: Features file missing for screen {screen.id}: {features_path}") 
+
+    for exporter in GAME_EXPORTERS.values():
+        if exporter.game_id != game_id:
+            continue
+        exporter.write_asset_files(output_dir, force)
 
 
 # Import submodules to register their elements

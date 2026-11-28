@@ -9,17 +9,10 @@ import android.database.sqlite.SQLiteDatabase
 import android.graphics.PointF
 import android.util.Log
 import androidx.annotation.VisibleForTesting
-import androidx.javascriptengine.EvaluationFailedException
 import androidx.javascriptengine.JavaScriptIsolate
-import androidx.javascriptengine.SandboxDeadException
 import com.paddle.ocr.model.OCRBox
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.guava.await
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -42,7 +35,6 @@ import java.util.TreeMap
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.abs
-import kotlin.time.Duration.Companion.seconds
 
 
 /**
@@ -56,6 +48,7 @@ data class Game(
     val props: Map<String, GameProp>,
     val details: List<String>,
     val screens: List<String>,
+    val exporters: List<String>,
 ) {
     fun valueDisplayName(key: String): String = props[key]?.displayName ?: key
 }
@@ -768,6 +761,11 @@ object GameManager {
      */
     var screens = mapOf<String, GameScreen>()
         private set
+    /**
+     * Game exporters, indexed by exporter ID, loaded fully at init
+     */
+    var exporters = mapOf<String, GameExporter>()
+        private set
 
     private var cachedFeatures = AtomicReference<Pair<String, ImageFeatures>?>(null)
     private var cachedGameDatabase = AtomicReference<Pair<String, SQLiteDatabase>?>(null)
@@ -798,12 +796,14 @@ object GameManager {
             // Collect files 
             val gameNames = mutableSetOf<String>()
             val screenNames = mutableSetOf<String>()
+            val exporterNames = mutableSetOf<String>()
             val featuresNames = mutableSetOf<String>()
             for (path in assets) {
                 val (name, suffix) = splitAssetPath(path)
                 when (suffix) {
                     ".game.json" -> { gameNames.add(name) }
                     ".screen.json" -> { screenNames.add(name) }
+                    ".exporter.json" -> { exporterNames.add(name) }
                     ".features" -> { featuresNames.add(name) }
                     "" -> {}  // Assume directory named after game
                     else -> { Log.w(TAG, "Unexpected asset path: ${path}") }
@@ -836,6 +836,20 @@ object GameManager {
                 }
             }
 
+            // Load exporters
+            val loadedExporters = mutableMapOf<String, GameExporter>()
+            for (name in exporterNames) {
+                Log.d(TAG, "Loading exporter '${name}'")
+                val exporter = assetManager.open("games/${name}.exporter.json").use {
+                    format.decodeFromStream<GameExporter>(it)
+                }
+                if (!gameNames.contains(exporter.gameId)) {
+                    Log.e(TAG, "'${name}.exporter.json' uses unknown game '${exporter.gameId}', skip it")
+                } else {
+                    loadedExporters[exporter.id] = exporter
+                }
+            }
+
             // Warn about screen/features mismatch
             for (name in featuresNames.subtract(loadedScreens.values.map { it.featuresId }.toSet())) {
                 Log.w(TAG, "'${name}.features' is not used by any screen")
@@ -844,7 +858,8 @@ object GameManager {
             // Finalize
             games = loadedGames.toSortedMap()
             screens = loadedScreens
-            Log.i(TAG, "Games loaded (games: ${games.size}, screens: ${screens.size})")
+            exporters = loadedExporters
+            Log.i(TAG, "Games loaded (games: ${games.size}, screens: ${screens.size}, exporters: ${exporters.size})")
         }
     }
 
@@ -879,6 +894,13 @@ object GameManager {
      */
     fun gameScreens(gameId: String): List<GameScreen> {
         return games[gameId]?.screens?.map { screens[it]!! } ?: listOf()
+    }
+
+    /**
+     * Get exporters of given game, in order
+     */
+    fun gameExporters(gameId: String): List<GameExporter> {
+        return games[gameId]?.exporters?.map { exporters[it]!! } ?: listOf()
     }
 
     /**
@@ -957,10 +979,6 @@ object GameManager {
 }
 
 
-// Multiple JavaScript computations may be queued. Use a mutex to ensure timeout is properly accounted for.
-private val javaScriptMutex = Mutex()
-private val javaScriptTimeout = 3.seconds
-
 /**
  * Set global variable `V` from score values, use a 3s timeout
  */
@@ -994,28 +1012,6 @@ suspend fun JavaScriptIsolate.computeGameScreenMessages(code: String): List<Game
     } catch(e: IllegalArgumentException) {
         Log.e(TAG, "Failed to decode 'messagesCode' result: ${e}")
         return listOf()
-    }
-}
-
-/**
- * Execute JavaScript code, internal method with all the wrapping
- */
-private suspend fun JavaScriptIsolate.safeEvaluateJavascript(code: String): String? {
-    return try {
-        javaScriptMutex.withLock {
-            withTimeout(javaScriptTimeout) {
-                evaluateJavaScriptAsync(code).await()
-            }
-        }
-    } catch (e: SandboxDeadException) {
-        Log.e(TAG, "Failed to compute score value: sandbox died")
-        null
-    } catch (e: EvaluationFailedException) {
-        Log.e(TAG, "Failed to compute score value, evaluation failed: ${e.message}")
-        null
-    } catch(_: TimeoutCancellationException) {
-        Log.e(TAG, "Failed to compute score value: timeout")
-        null
     }
 }
 
