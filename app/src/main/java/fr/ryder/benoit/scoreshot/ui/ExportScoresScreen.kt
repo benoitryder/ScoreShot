@@ -53,18 +53,23 @@ import kotlin.time.Duration.Companion.days
 
 
 @Serializable
-data object ExportScoresRoute : AppRoute
+data object ExportBackupRoute : AppRoute
+
+@Serializable
+data object ExportGameScoresRoute : AppRoute
 
 
 @Composable
 fun ExportScoresScreen(
     setUiState: (AppUiState) -> Unit,
     snackbar: SnackbarHostState,
+    backup: Boolean,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    setUiState(AppUiState("Export scores"))
+    val title = if (backup) { "Export backup" } else { "Export scores" }
+    setUiState(AppUiState(title))
 
     val exportDurationSteps = listOf<Pair<Duration?, String>>(
         1.days to "1 day",
@@ -80,9 +85,9 @@ fun ExportScoresScreen(
 
     // Save the current date to avoid changing the filter result while the screen is active
     val now by remember { mutableStateOf(Clock.System.now()) }
-    var selectedGame by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedGame by rememberSaveable { mutableStateOf<String?>(null) }  // Not used for backup
     var selectedExporter by rememberSaveable { mutableStateOf<String?>(null) }  // null for the default exporter
-    var selectedScreens = rememberSaveable { mutableStateListOf<String>() }
+    var selectedScreens = rememberSaveable { mutableStateListOf<String>() }  // Only used for backup
     var exportDurationIndex by remember { mutableIntStateOf(exportDurationSteps.size - 1) }
     var exportOnlyValidated by rememberSaveable { mutableStateOf(true) }
     var exportUpToPending by rememberSaveable { mutableStateOf(true) }
@@ -91,7 +96,7 @@ fun ExportScoresScreen(
         derivedStateOf {
             ScoreManager.ExportFilter(
                 game = selectedGame,
-                screens = selectedScreens,
+                screens = selectedScreens.toList(),
                 begin = exportDurationSteps.getOrNull(exportDurationIndex)?.first?.let { now - it },
                 validated = if (!exportOnlyValidated) {
                     null
@@ -152,7 +157,7 @@ fun ExportScoresScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         SelectionListItem(
-            title = "Filter game",
+            title = if (backup) { "Filter game" } else { "Exported game" },
             options = GameManager.games.values.map { it.id to it.shortName },
             isSelected = { it == selectedGame },
             onOptionSelected = { value ->
@@ -162,24 +167,25 @@ fun ExportScoresScreen(
             },
         )
 
-        SelectionListItem(
-            title = "Export format (only 'ScoreShot' can be re-imported)",
-            options = listOf(null to "ScoreShot") + (selectedGame?.let { game -> GameManager.gameExporters(game).map { it.id to it.name } } ?: listOf()),
-            isSelected = { it == selectedExporter },
-            onOptionSelected = { value ->
-                if (selectedExporter != value) {
-                    selectedExporter = value
-                    if (value != null) {
-                        exportOnlyValidated = true
-                        // Filtering on screens is possible but may be redundant with exporter filtering.
-                        // Don't provide it, this avoid adding too many options to the screen.
-                        selectedScreens.clear()
-                    }
-                }
-            },
-        )
+        if (!backup && selectedGame != null) {
+            val exporters = GameManager.gameExporters(selectedGame!!).map { it.id to it.name }
+            if (exporters.isEmpty()) {
+                Text("No exporter format for this game")
+            } else {
+                SelectionListItem(
+                    title = "Export format",
+                    options = exporters,
+                    isSelected = { it == selectedExporter },
+                    onOptionSelected = { value ->
+                        if (selectedExporter != value) {
+                            selectedExporter = value
+                        }
+                    },
+                )
+            }
+        }
 
-        if (selectedExporter == null) {
+        if (backup) {
             HorizontalDivider()
 
             SelectionListItem(
@@ -194,94 +200,99 @@ fun ExportScoresScreen(
             )
         }
 
-        HorizontalDivider()
+        if (backup || selectedExporter != null) {
+            HorizontalDivider()
 
-        ListItem(
-            onClick = { exportOnlyValidated = !exportOnlyValidated },
-            trailingContent = {
-                Switch(
-                    checked = exportOnlyValidated,
-                    enabled = selectedExporter == null,
-                    onCheckedChange = { exportOnlyValidated = !exportOnlyValidated },
-                )
-            },
-        ) {
-            Text("Export only validated scores")
-        }
-
-        ListItem(
-            onClick = { exportUpToPending = !exportUpToPending },
-            trailingContent = {
-                Switch(
-                    checked = exportUpToPending,
-                    enabled = exportOnlyValidated,
-                    onCheckedChange = { exportUpToPending = !exportUpToPending },
-                )
-            },
-        ) {
-            Text("Export up to first non-validated score")
-        }
-
-        ListItem(
-            supportingContent = {
-                Slider(
-                    state = beginSliderState,
-                    onValueChange = {
-                        beginSliderState.value = it
-                        exportDurationIndex = it.toInt().coerceIn(0, exportDurationSteps.size - 1)
+            if (backup) {
+                ListItem(
+                    onClick = { exportOnlyValidated = !exportOnlyValidated },
+                    trailingContent = {
+                        Switch(
+                            checked = exportOnlyValidated,
+                            enabled = selectedExporter == null,
+                            onCheckedChange = { exportOnlyValidated = !exportOnlyValidated },
+                        )
                     },
-                )
-            }
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Exported range")
-                Text(
-                    text = exportDurationSteps.getOrNull(exportDurationIndex)?.second ?: "?",
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-        }
-
-        HorizontalDivider()
-
-        Spacer(Modifier.size(12.dp))
-
-        // Game exporters may apply additional filtering
-        val matchingPrefix = if (selectedExporter == null) "" else "≤"
-        Text(when (filteredCount) {
-            0 -> "No matching score"
-            1 -> {
-                "${matchingPrefix}1 matching score"
-            }
-            else -> "${matchingPrefix}${filteredCount} matching scores"
-        })
-
-        Spacer(Modifier.size(12.dp))
-
-        val buttonSize = ButtonDefaults.MediumContainerHeight
-
-        FilledTonalButton(
-            modifier = Modifier
-                .heightIn(buttonSize)
-                .padding(vertical = 12.dp),
-            contentPadding = ButtonDefaults.contentPaddingFor(buttonSize),
-            enabled = filteredCount > 0,
-            onClick = {
-                val exporterSuffix = if (selectedExporter == null) {
-                    val gameSuffix = selectedGame?.let { "-${selectedGame}" } ?: ""
-                    "export${gameSuffix}"
-                } else {
-                    selectedExporter
+                ) {
+                    Text("Export only validated scores")
                 }
-                val dateSuffix = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
-                pickExportFileLauncher.launch("scoreshot-${exporterSuffix}-${dateSuffix}.json")
-            },
-        ) {
-            Text("Export as JSON")
+            } else {
+                ListItem(
+                    onClick = { exportUpToPending = !exportUpToPending },
+                    trailingContent = {
+                        Switch(
+                            checked = exportUpToPending,
+                            enabled = exportOnlyValidated,
+                            onCheckedChange = { exportUpToPending = !exportUpToPending },
+                        )
+                    },
+                ) {
+                    Text("Export up to first non-validated score")
+                }
+            }
+
+            ListItem(
+                supportingContent = {
+                    Slider(
+                        state = beginSliderState,
+                        onValueChange = {
+                            beginSliderState.value = it
+                            exportDurationIndex = it.toInt().coerceIn(0, exportDurationSteps.size - 1)
+                        },
+                    )
+                }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Exported range")
+                    Text(
+                        text = exportDurationSteps.getOrNull(exportDurationIndex)?.second ?: "?",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            Spacer(Modifier.size(12.dp))
+
+            // Game exporters may apply additional filtering
+            //TODO When using SQLite with JSON support, filter values in "count"
+            val matchingPrefix = if (backup) "" else "≤"
+            Text(when (filteredCount) {
+                0 -> "No matching score"
+                1 -> {
+                    "${matchingPrefix}1 matching score"
+                }
+                else -> "${matchingPrefix}${filteredCount} matching scores"
+            })
+
+            Spacer(Modifier.size(12.dp))
+
+            val buttonSize = ButtonDefaults.MediumContainerHeight
+
+            FilledTonalButton(
+                modifier = Modifier
+                    .heightIn(buttonSize)
+                    .padding(vertical = 12.dp),
+                contentPadding = ButtonDefaults.contentPaddingFor(buttonSize),
+                enabled = filteredCount > 0,
+                onClick = {
+                    val exporterSuffix = if (selectedExporter == null) {
+                        val gameSuffix = selectedGame?.let { "-${selectedGame}" } ?: ""
+                        "export${gameSuffix}"
+                    } else {
+                        selectedExporter
+                    }
+                    val dateSuffix = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+                    pickExportFileLauncher.launch("scoreshot-${exporterSuffix}-${dateSuffix}.json")
+                },
+            ) {
+                Text("Export as JSON")
+            }
         }
     }
 }

@@ -139,7 +139,7 @@ fun <T> SelectionListItem(
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 options.forEach { (value, label) ->
                     FilterChip(

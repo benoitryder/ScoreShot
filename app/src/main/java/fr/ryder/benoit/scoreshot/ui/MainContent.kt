@@ -155,13 +155,21 @@ fun MainContent(
                     setUiState,
                 )
             }
-            is ExportScoresRoute -> NavEntry(key) {
+            is ExportBackupRoute -> NavEntry(key) {
                 ExportScoresScreen(
                     setUiState,
                     snackbarHostState,
+                    backup = true,
                 )
             }
-            is ImportScoresRoute -> NavEntry(key) {
+            is ExportGameScoresRoute -> NavEntry(key) {
+                ExportScoresScreen(
+                    setUiState,
+                    snackbarHostState,
+                    backup = false,
+                )
+            }
+            is ImportBackupRoute -> NavEntry(key) {
                 ImportScoresScreen(
                     setUiState,
                     navigator,

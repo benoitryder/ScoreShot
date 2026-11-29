@@ -131,17 +131,25 @@ fun HomeScreen(
 
         Row {
           FilledTonalButton(
-              onClick = dropUnlessResumed { navigator.navigate(ExportScoresRoute) },
+              onClick = dropUnlessResumed { navigator.navigate(ExportBackupRoute) },
           ) {
-              Text("Export scores")
+              Text("Export backup")
           }
 
           Spacer(Modifier.size(16.dp))
 
           FilledTonalButton(
-              onClick = dropUnlessResumed { navigator.navigate(ImportScoresRoute) },
+              onClick = dropUnlessResumed { navigator.navigate(ImportBackupRoute) },
           ) {
-              Text("Import scores")
+              Text("Import backup")
+          }
+        }
+
+        Row {
+          FilledTonalButton(
+              onClick = dropUnlessResumed { navigator.navigate(ExportGameScoresRoute) },
+          ) {
+              Text("Export game scores to specific format")
           }
         }
 

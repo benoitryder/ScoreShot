@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
 
 
 @Serializable
-data object ImportScoresRoute : AppRoute {
+data object ImportBackupRoute : AppRoute {
     override val isTransient: Boolean get() = true
 }
 
@@ -39,7 +39,7 @@ fun ImportScoresScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    setUiState(AppUiState("Import scores"))
+    setUiState(AppUiState("Import backup"))
 
     var result by remember { mutableStateOf<ScoreManager.ImportResult?>(null) }
 
