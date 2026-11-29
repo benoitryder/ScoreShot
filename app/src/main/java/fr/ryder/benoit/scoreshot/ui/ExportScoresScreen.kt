@@ -39,13 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
-import dagger.hilt.android.lifecycle.HiltViewModel
 import fr.ryder.benoit.scoreshot.GameManager
 import fr.ryder.benoit.scoreshot.ScoreManager
 import fr.ryder.benoit.scoreshot.TAG
-import jakarta.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -60,18 +56,10 @@ import kotlin.time.Duration.Companion.days
 data object ExportScoresRoute : AppRoute
 
 
-@HiltViewModel
-class ExportScoresViewModel @Inject constructor(
-    sharedStore: SharedStore,
-) : ViewModel() {
-    val editScoreSequence = sharedStore.editScoreSequence
-}
-
 @Composable
 fun ExportScoresScreen(
     setUiState: (AppUiState) -> Unit,
     snackbar: SnackbarHostState,
-    viewModel: ExportScoresViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
