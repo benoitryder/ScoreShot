@@ -280,7 +280,7 @@ class UiTest {
         composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[3])).assertIsNotDisplayed()
         composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[4])).assertIsDisplayed()
 
-        // Select three item
+        // Select three items
         itemNodes[2].performTouchInput { longClick() }
         itemNodes[4].performClick()
         itemNodes[1].performClick()
@@ -296,32 +296,6 @@ class UiTest {
         editScreenNext.performClick()
         // Back to score list
         assertEquals(ScoreListRoute, navigator.currentRoute())
-
-        // Select three item
-        itemNodes[2].performTouchInput { longClick() }
-        itemNodes[4].performClick()
-        itemNodes[1].performClick()
-        // Same as before, but by click on the "Edit" button of a selected element
-        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[4])).performClick()
-
-        // Check that we go through the 3 screens, in click order
-        assertEquals(EditScoreRoute(itemIds[2]), navigator.currentRoute())
-        editScreenNext.performClick()
-        assertEquals(EditScoreRoute(itemIds[4]), navigator.currentRoute())
-        editScreenNext.performClick()
-        assertEquals(EditScoreRoute(itemIds[1]), navigator.currentRoute())
-        editScreenNext.performClick()
-        // Back to score list
-        assertEquals(ScoreListRoute, navigator.currentRoute())
-
-        // Select two items
-        itemNodes[1].performTouchInput { longClick() }
-        itemNodes[2].performClick()
-        // Edit another one
-        composeRule.onNode(hasContentDescription("Edit") and hasAnyAncestor(itemMatchers[0])).performClick()
-
-        // Check that we edit the clicked screen
-        assertEquals(EditScoreRoute(itemIds[0]), navigator.currentRoute())
     }
 
     @Test

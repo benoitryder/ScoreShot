@@ -13,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -154,6 +156,20 @@ fun ScoreListScreen(
                 when (entry) {
                     is ScoreListItemModel.Score -> {
                         val values = expandedValues[entry.value.id]
+                        fun toggleExpand() {
+                            if (values == null) {
+                                // Values not expanded: expand them
+                                expandedValues = expandedValues.putting(entry.value.id, mapOf())
+                                scope.launch {
+                                    ScoreManager.getScore(entry.value.id)?.let {
+                                        expandedValues = expandedValues.putting(entry.value.id, it.values)
+                                    }
+                                }
+                            } else {
+                                expandedValues = expandedValues.removing(entry.value.id)
+                            }
+                        }
+
                         ScoreListItem(
                             entry = entry.value,
                             expandedValues = values,
@@ -165,18 +181,7 @@ fun ScoreListScreen(
                                         selectedScores.add(entry.value.id)
                                     }
                                 } else {
-                                    // Toggle value expansion
-                                    if (values == null) {
-                                        // Values not expanded: expand them
-                                        expandedValues = expandedValues.putting(entry.value.id, mapOf())
-                                        scope.launch {
-                                            ScoreManager.getScore(entry.value.id)?.let {
-                                                expandedValues = expandedValues.putting(entry.value.id, it.values)
-                                            }
-                                        }
-                                    } else {
-                                        expandedValues = expandedValues.removing(entry.value.id)
-                                    }
+                                    toggleExpand()
                                 }
                             },
                             onLongClick = {
@@ -185,17 +190,43 @@ fun ScoreListScreen(
                                     selectedScores.add(entry.value.id)
                                 }
                             },
-                            onEdit = dropUnlessResumed {
-                                val editScoreSequence = viewModel.sharedStore.editScoreSequence
-                                if (selectedScores.contains(entry.value.id)) {
-                                    navigator.navigate(editScoreSequence.multiple(selectedScores)!!)
+                            trailingContent = {
+                                if (selectedScores.isEmpty()) {
+                                    // No selection: display favorite or edit button
+                                    if (entry.value.validated) {
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch { ScoreManager.updateScoreFavorite(entry.value.id, !entry.value.favorite) }
+                                            }
+                                        ) {
+                                            val icon = if (entry.value.favorite) Icons.Default.Star else Icons.Outlined.StarBorder
+                                            Icon(icon, contentDescription = "Favorite")
+                                        }
+                                    } else {
+                                        IconButton(
+                                            onClick = dropUnlessResumed {
+                                                val editScoreSequence = viewModel.sharedStore.editScoreSequence
+                                                if (selectedScores.contains(entry.value.id)) {
+                                                    navigator.navigate(editScoreSequence.multiple(selectedScores)!!)
+                                                } else {
+                                                    navigator.navigate(editScoreSequence.single(entry.value.id))
+                                                }
+                                            },
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Edit")
+                                        }
+                                    }
                                 } else {
-                                    navigator.navigate(editScoreSequence.single(entry.value.id))
-                                }
-                            },
-                            onToggleFavorite = {
-                                scope.launch {
-                                    ScoreManager.updateScoreFavorite(entry.value.id, !entry.value.favorite)
+                                    // Selection: display expand/fold buttons
+                                    IconButton(
+                                        onClick = { toggleExpand() },
+                                    ) {
+                                        if (values == null) {
+                                            Icon(Icons.Default.UnfoldMore, contentDescription = "Unfold")
+                                        } else {
+                                            Icon(Icons.Default.UnfoldLess, contentDescription = "Fold")
+                                        }
+                                    }
                                 }
                             },
                         )
@@ -256,8 +287,7 @@ private fun ScoreListItem(
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onEdit: () -> Unit,
-    onToggleFavorite: () -> Unit,
+    trailingContent: @Composable () -> Unit,
 ) {
     val expanded = expandedValues != null
     val containerColor = if (selected) {
@@ -278,18 +308,7 @@ private fun ScoreListItem(
             contentPadding = scoreListItemHeaderPadding,
             onClick = onClick,
             onLongClick = onLongClick,
-            trailingContent = {
-                if (entry.validated) {
-                    IconButton(onClick = onToggleFavorite) {
-                        val icon = if (entry.favorite) Icons.Default.Star else Icons.Outlined.StarBorder
-                        Icon(icon, contentDescription = "Favorite")
-                    }
-                } else {
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Default.Edit, contentDescription = "Edit")
-                    }
-                }
-            },
+            trailingContent = trailingContent,
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
