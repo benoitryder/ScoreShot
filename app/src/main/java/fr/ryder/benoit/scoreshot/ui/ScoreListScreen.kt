@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package fr.ryder.benoit.scoreshot.ui
 
 import android.util.Log
@@ -12,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.FilterAltOff
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
@@ -42,7 +46,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
+import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.insertSeparators
@@ -55,9 +62,18 @@ import fr.ryder.benoit.scoreshot.ScoreManager
 import fr.ryder.benoit.scoreshot.ScoreValue
 import fr.ryder.benoit.scoreshot.SessionTools
 import jakarta.inject.Inject
+import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlin.time.Clock
@@ -68,13 +84,136 @@ import kotlin.time.Instant
 data object ScoreListRoute : AppRoute
 
 
+data class ScoreListUiState(
+    val openDeleteDialog: Boolean = false,
+    val expandedValues: PersistentMap<Long, PlayerScoreValues> = persistentMapOf(),
+    val selectedScores: PersistentList<RecentScoreInfo> = persistentListOf(),
+) {
+    val hasSelection: Boolean get() = selectedScores.isNotEmpty()
+}
+
+
 @HiltViewModel
 class ScoreListViewModel @Inject constructor(
     val sharedStore: SharedStore,
-) : ViewModel()
+) : ViewModel() {
+    private val _uiState = MutableStateFlow(ScoreListUiState())
+    val uiState: StateFlow<ScoreListUiState> = _uiState.asStateFlow()
+
+    private val _searchFilter = MutableStateFlow(ScoreManager.RecentFilter())
+    val searchFilter = _searchFilter.asStateFlow()
+
+    val scoresPagingFlow: Flow<PagingData<ScoreListItemModel>> = _searchFilter
+        // Note: .debounce().distinctUntilChanged() not needed for current filter fields
+        .flatMapLatest { filter ->
+            ScoreManager.listRecent(filter)
+                .map { pagingData ->
+                    pagingData
+                        .map { ScoreListItemModel.Score(it) }
+                        .insertSeparators<ScoreListItemModel.Score, ScoreListItemModel> { before, after ->
+                            val split = if (after == null) {
+                                null
+                            } else if (before == null) {
+                                after.value
+                            } else if (before.value.game != after.value.game) {
+                                after.value
+                            } else if (before.value.playedAt - after.value.playedAt >= SessionTools.SESSION_GAP) {
+                                after.value
+                            } else {
+                                null
+                            }
+                            split?.let { ScoreListItemModel.Session(it.playedAt, it.game) }
+                        }
+                }
+        }
+        .cachedIn(viewModelScope)
+
+    fun clearSearchFilter() {
+        _searchFilter.value = ScoreManager.RecentFilter()
+    }
+
+    fun filterSelectionStages() {
+        if (_uiState.value.hasSelection) {
+            _searchFilter.update {
+                it.copy(stages = _uiState.value.selectedScores.mapNotNull { score -> score.stage })
+            }
+            // Clear both selection and expanded values
+            _uiState.update {
+                it.copy(
+                    selectedScores = persistentListOf(),
+                    expandedValues = persistentMapOf(),
+                )
+            }
+        }
+    }
+
+    fun showDeleteDialog() {
+        _uiState.update { it.copy(openDeleteDialog = true) }
+    }
+
+    /**
+     * Confirm deletion of selected items.
+     */
+    fun confirmDeleteDialog() {
+        val deletedScores = _uiState.value.selectedScores.toList()
+        _uiState.update {
+            it.copy(
+                selectedScores = persistentListOf(),
+                openDeleteDialog = false,
+            )
+
+        }
+        viewModelScope.launch {
+            Log.i(TAG, "Delete ${deletedScores.size} scores")
+            deletedScores.forEach { ScoreManager.deleteScore(it.id) }
+            // Note: the PagingSource for scores will be updated
+        }
+    }
+
+    /**
+     * Cancel deletion of items.
+     */
+    fun cancelDeleteDialog() {
+        _uiState.update { it.copy(openDeleteDialog = false) }
+    }
+
+    fun toggleSelection(score: RecentScoreInfo) {
+        _uiState.update { state ->
+            var selected = state.selectedScores
+            val found = selected.find { it.id == score.id }
+            selected = if (found == null) {
+                selected.adding(score)
+            } else {
+                selected.removing(found)
+            }
+            state.copy(selectedScores = selected)
+        }
+    }
+
+    fun clearSelection() {
+        _uiState.update {
+            it.copy(selectedScores = persistentListOf())
+        }
+    }
+
+    fun toggleExpand(scoreId: Long) {
+        val values = _uiState.value.expandedValues[scoreId]
+        if (values == null) {
+            // Values not expanded: expand them
+            _uiState.update { it.copy(expandedValues = it.expandedValues.putting(scoreId, mapOf())) }
+            viewModelScope.launch {
+                ScoreManager.getScore(scoreId)?.let { score ->
+                    _uiState.update { it.copy(expandedValues = it.expandedValues.putting(scoreId, score.values)) }
+                }
+            }
+        } else {
+            _uiState.update { it.copy(expandedValues = it.expandedValues.removing(scoreId)) }
+        }
+    }
+}
 
 
-private sealed interface ScoreListItemModel {
+sealed interface ScoreListItemModel {
     data class Score(val value: RecentScoreInfo) : ScoreListItemModel
     data class Session(val end: Instant, val game: String) : ScoreListItemModel
 }
@@ -87,59 +226,52 @@ fun ScoreListScreen(
     viewModel: ScoreListViewModel = hiltViewModel(),
 ) {
     val scope = rememberCoroutineScope()
-    val scoreModels = remember {
-        ScoreManager.listRecent()
-            .map { pagingData ->
-                pagingData
-                    .map { ScoreListItemModel.Score(it) }
-                    .insertSeparators<ScoreListItemModel.Score, ScoreListItemModel> { before, after ->
-                        val split = if (after == null) {
-                            null
-                        } else if (before == null) {
-                            after.value
-                        } else if (before.value.game != after.value.game) {
-                            after.value
-                        } else if (before.value.playedAt - after.value.playedAt >= SessionTools.SESSION_GAP) {
-                            after.value
-                        } else {
-                            null
-                        }
-                        split?.let { ScoreListItemModel.Session(it.playedAt, it.game) }
-                    }
-            }
-            .cachedIn(scope)
-        }
-    val scores = scoreModels.collectAsLazyPagingItems()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val searchFilter by viewModel.searchFilter.collectAsStateWithLifecycle()
+    val scores = viewModel.scoresPagingFlow.collectAsLazyPagingItems()
     val now = remember { Clock.System.now() }
-    var expandedValues by remember { mutableStateOf<PersistentMap<Long, PlayerScoreValues>>(persistentMapOf()) }
-    var selectedScores = remember { mutableStateListOf<Long>() }
-    var openDeleteDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(selectedScores, openDeleteDialog) {
+    LaunchedEffect(uiState.selectedScores, uiState.openDeleteDialog) {
         setUiState(AppUiState(
             title = "Scores",
             topActions = {
-                if (selectedScores.isNotEmpty()) {
+                if (uiState.hasSelection) {
                     IconButton(
                         onClick = {
-                            if (selectedScores.isNotEmpty()) {
-                                navigator.navigate(viewModel.sharedStore.editScoreSequence.multiple(selectedScores)!!)
+                            if (uiState.hasSelection) {
+                                val ids = uiState.selectedScores.map { it.id }
+                                navigator.navigate(viewModel.sharedStore.editScoreSequence.multiple(ids)!!)
                             }
                         },
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = "Edit")
                     }
-                    IconButton(onClick = { openDeleteDialog = true }) {
+                    IconButton(onClick = { viewModel.showDeleteDialog() }) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete")
+                    }
+                }
+                if (!searchFilter.isEmpty()) {
+                    IconButton(onClick = { viewModel.clearSearchFilter() }) {
+                        Icon(Icons.Default.FilterAltOff, contentDescription = "Clear filter")
+                    }
+                } else if (uiState.hasSelection) {
+                    IconButton(onClick = { viewModel.filterSelectionStages() }) {
+                        Icon(Icons.Default.FilterAlt, contentDescription = "Filter selection")
+                    }
+                } else {
+                    IconButton(enabled = false, onClick = {}) {
+                        Icon(Icons.Default.FilterAlt, contentDescription = "Filter")
                     }
                 }
             },
             onBack = {
                 // Empty selection if active, otherwise go back
-                if (selectedScores.isEmpty()) {
-                    navigator.goBack()
+                if (uiState.hasSelection) {
+                    viewModel.clearSelection()
+                } else if (!searchFilter.isEmpty()) {
+                    viewModel.clearSearchFilter()
                 } else {
-                    selectedScores.clear()
+                    navigator.goBack()
                 }
 
             }
@@ -155,43 +287,27 @@ fun ScoreListScreen(
             scores[index]?.let { entry ->
                 when (entry) {
                     is ScoreListItemModel.Score -> {
-                        val values = expandedValues[entry.value.id]
-                        fun toggleExpand() {
-                            if (values == null) {
-                                // Values not expanded: expand them
-                                expandedValues = expandedValues.putting(entry.value.id, mapOf())
-                                scope.launch {
-                                    ScoreManager.getScore(entry.value.id)?.let {
-                                        expandedValues = expandedValues.putting(entry.value.id, it.values)
-                                    }
-                                }
-                            } else {
-                                expandedValues = expandedValues.removing(entry.value.id)
-                            }
-                        }
-
+                        val values = uiState.expandedValues[entry.value.id]
                         ScoreListItem(
                             entry = entry.value,
                             expandedValues = values,
-                            selected = entry.value.id in selectedScores,
+                            selected = uiState.selectedScores.any { it.id == entry.value.id },
                             onClick = {
-                                if (selectedScores.isNotEmpty()) {
+                                if (uiState.hasSelection) {
                                     // Selection in progress: toggle current item
-                                    if (!selectedScores.remove(entry.value.id)) {
-                                        selectedScores.add(entry.value.id)
-                                    }
+                                    viewModel.toggleSelection(entry.value)
                                 } else {
-                                    toggleExpand()
+                                    viewModel.toggleExpand(entry.value.id)
                                 }
                             },
                             onLongClick = {
-                                if (selectedScores.isEmpty()) {
+                                if (!uiState.hasSelection) {
                                     Log.d(TAG, "Start selection with score ${entry.value.id}")
-                                    selectedScores.add(entry.value.id)
+                                    viewModel.toggleSelection(entry.value)
                                 }
                             },
                             trailingContent = {
-                                if (selectedScores.isEmpty()) {
+                                if (!uiState.hasSelection) {
                                     // No selection: display favorite or edit button
                                     if (entry.value.validated) {
                                         IconButton(
@@ -206,11 +322,7 @@ fun ScoreListScreen(
                                         IconButton(
                                             onClick = dropUnlessResumed {
                                                 val editScoreSequence = viewModel.sharedStore.editScoreSequence
-                                                if (selectedScores.contains(entry.value.id)) {
-                                                    navigator.navigate(editScoreSequence.multiple(selectedScores)!!)
-                                                } else {
-                                                    navigator.navigate(editScoreSequence.single(entry.value.id))
-                                                }
+                                                navigator.navigate(editScoreSequence.single(entry.value.id))
                                             },
                                         ) {
                                             Icon(Icons.Default.Edit, contentDescription = "Edit")
@@ -219,7 +331,7 @@ fun ScoreListScreen(
                                 } else {
                                     // Selection: display expand/fold buttons
                                     IconButton(
-                                        onClick = { toggleExpand() },
+                                        onClick = { viewModel.toggleExpand(entry.value.id) },
                                     ) {
                                         if (values == null) {
                                             Icon(Icons.Default.UnfoldMore, contentDescription = "Unfold")
@@ -238,35 +350,26 @@ fun ScoreListScreen(
     }
 
     // Deletion popup
-    if (openDeleteDialog) {
+    if (uiState.openDeleteDialog) {
         AlertDialog(
             title = { Text("Delete scores") },
             text = {
-                if (selectedScores.size == 1) {
+                if (uiState.selectedScores.size == 1) {
                     Text(text = "Permanently delete this score?")
                 } else {
-                    Text(text = "Permanently delete ${selectedScores.size} scores?")
+                    Text(text = "Permanently delete ${uiState.selectedScores.size} scores?")
                 }
             },
-            onDismissRequest = { openDeleteDialog = false },
+            onDismissRequest = { viewModel.cancelDeleteDialog() },
             confirmButton = {
                 TextButton(
-                    onClick = {
-                        val deletedScores = selectedScores.toList()
-                        selectedScores.clear()
-                        scope.launch {
-                            Log.i(TAG, "Delete ${deletedScores.size} scores")
-                            deletedScores.forEach { ScoreManager.deleteScore(it) }
-                            // Note: the PagingSource for scores will be updated
-                            openDeleteDialog = false
-                        }
-                    },
+                    onClick = { viewModel.confirmDeleteDialog() }
                 ) {
                     Text("Delete")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { openDeleteDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { viewModel.cancelDeleteDialog() }) { Text("Cancel") }
             },
         )
     }

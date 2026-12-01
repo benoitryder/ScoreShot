@@ -170,17 +170,26 @@ object ScoreManager {
         db.close()
     }
 
+    data class RecentFilter(
+        val game: String? = null,
+        val stages: List<String> = listOf(),  // Not filtered if empty
+    ) {
+        fun isEmpty(): Boolean {
+            return game == null && stages.isEmpty()
+        }
+    }
+
     /**
      * Get recent validated scores, without detailed score values
      */
-    fun listRecent(): Flow<PagingData<RecentScoreInfo>> {
+    fun listRecent(filter: RecentFilter): Flow<PagingData<RecentScoreInfo>> {
         return Pager(
             config = PagingConfig(
                 pageSize = 20,
                 initialLoadSize = 60,
                 enablePlaceholders = false
             ),
-            pagingSourceFactory = { db.dao.pagedRecentScores() },
+            pagingSourceFactory = { db.dao.pagedRecentScores(filter.game, filter.stages) },
         ).flow
     }
 

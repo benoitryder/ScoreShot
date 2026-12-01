@@ -93,8 +93,13 @@ data class ExportedScore(
 @Dao
 @DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
 interface ScoreDao {
-    @Query("SELECT id, playedAt, game, score, stage, `values`, validated, favorite FROM Score ORDER BY playedAt DESC")
-    fun pagedRecentScores(): PagingSource<Int, RecentScoreInfo>
+    @Query("""
+        SELECT id, playedAt, game, score, stage, `values`, validated, favorite FROM Score
+        WHERE (:game IS NULL OR game = :game)
+          AND (:filterStages = 0 OR stage IN (:stages))
+      ORDER BY playedAt DESC
+    """)
+    fun pagedRecentScores(game: String?, stages: List<String>, filterStages: Boolean = stages.isNotEmpty()): PagingSource<Int, RecentScoreInfo>
 
     @Query("SELECT * FROM Score WHERE id = :id")
     suspend fun getScore(id: Long): Score?
