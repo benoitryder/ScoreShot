@@ -18,7 +18,12 @@ import androidx.room3.RoomDatabase
 import androidx.room3.Update
 import androidx.room3.migration.AutoMigrationSpec
 import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
@@ -80,6 +85,7 @@ data class UpdateScoreValuesData(
 @Serializable
 @ColumnTypeConverters(Converters::class)
 data class ExportedScore(
+    @Serializable(with = InstantSerializer::class)
     val playedAt: Instant,
     val game: String,
     val values: PlayerScoreValues,
@@ -202,5 +208,18 @@ object Converters {
     @ColumnTypeConverter
     fun serializePlayerScoreValues(values: PlayerScoreValues?): String? {
         return values?.let { scoreJson.encodeToString(values) }
+    }
+}
+
+
+object InstantSerializer : KSerializer<Instant> {
+    override val descriptor = PrimitiveSerialDescriptor("Instant", PrimitiveKind.LONG)
+
+    override fun serialize(encoder: Encoder, value: Instant) {
+        encoder.encodeLong(value.toEpochMilliseconds())
+    }
+
+    override fun deserialize(decoder: Decoder): Instant {
+        return Instant.fromEpochMilliseconds(decoder.decodeLong())
     }
 }
