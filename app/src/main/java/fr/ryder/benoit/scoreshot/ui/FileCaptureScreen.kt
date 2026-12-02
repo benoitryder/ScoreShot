@@ -51,7 +51,9 @@ import fr.ryder.benoit.scoreshot.ScoreManager
 import fr.ryder.benoit.scoreshot.TAG
 import fr.ryder.benoit.scoreshot.UserPreferencesRepository
 import fr.ryder.benoit.scoreshot.getExifDate
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -178,7 +180,8 @@ fun FileCaptureScreen(
                                     return@run FileCaptureResult.SKIPPED to null
                                 }
 
-                                ScoreManager.insertPendingScoreFromImage(bitmap, uiState.screen, uiState.playerIndex, playedAt ?: Clock.System.now(), features = features).fold(
+                                // Don't collect values yet, it will slow down initial processing
+                                ScoreManager.insertPendingScoreFromImage(bitmap, uiState.screen, uiState.playerIndex, playedAt ?: Clock.System.now(), features = features, collectValues = false).fold(
                                     onSuccess = {
                                         Log.d(TAG, "Image successfully added: ${uri}")
                                         FileCaptureResult.ADDED to it
@@ -206,6 +209,11 @@ fun FileCaptureScreen(
             }
 
             Log.i(TAG, "All URIs processed: ${addedScoreIds.size} added, ${skipped} skipped, ${errors} errors")
+
+            Log.i(TAG, "Initialize score values in background, sequentially")
+            CoroutineScope(Job() + Dispatchers.Default).launch {
+                ScoreManager.initializeScoreValuesSequentially(addedScoreIds)
+            }
 
             // If there is only one URI: edit it immediately
             if (singleScore) {

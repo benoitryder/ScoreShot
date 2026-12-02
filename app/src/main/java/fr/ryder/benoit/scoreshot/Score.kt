@@ -126,9 +126,6 @@ object ScoreManager {
     private lateinit var prefsRepo: UserPreferencesRepository
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val pendingInitialScoreJobs = ConcurrentHashMap<Long, Deferred<PlayerScoreValues>>()
-    // Limit parallelism of initial score jobs. Going fast is not really needed, and it's better to not
-    // consume many resources in background. Moreover, JavaScript execution with limit to 1 thread.
-    private val pendingInitialScoreJobsDispatcher = Dispatchers.Default.limitedParallelism(1)
 
     /**
      * Last time images have been removed automatically
@@ -293,15 +290,14 @@ object ScoreManager {
      * This method knows about score values being initialized in background.
      */
     suspend fun getInitializedScoreValues(score: Score, image: Bitmap?): PlayerScoreValues {
-        // If the score exist, score values job should have been started.
-        // If it does not exist and score values are not initialized, it means it has been interrupted.
-        // It's possible but unlikely, so don't worry if it takes more time
         if (image == null || score.values.isNotEmpty()) {
             return score.values
         }
 
-        // A race is technically possible here, but we assume no concurrent call to start a new job.
-        // Even if it happens, it will just compute values two times for nothing but not corrupt the state.
+        //TODO Use a proper mutex to avoid harmless race condition.
+        // Race condition is possible, but unlikely in practice.
+        // It may happen if multiple calls to getInitializedScoreValues for the same score are made in parallel.
+        // If it happens, values will be computed twice, possibly overriding updated values, but state will not be corrupted.
         val job = pendingInitialScoreJobs[score.id] ?: run {
             if (score.screen != null && score.playerIndex != null) {
                 val screen = GameManager.screens[score.screen] ?: error("Screen not found: ${score.screen}")
@@ -311,6 +307,19 @@ object ScoreManager {
             }
         }
         return job?.await() ?: score.values
+    }
+
+    /**
+     * Initialize values of multiple scores, one by one, skip already collected ones.
+     */
+    suspend fun initializeScoreValuesSequentially(scoreIds: List<Long>) {
+        Log.i(TAG, "Collect initial values of ${scoreIds.size} scores sequentially")
+        for (scoreId in scoreIds) {
+            Log.d(TAG, "Initialize values of score ${scoreId}")
+            getScore(scoreId)?.let { score ->
+                getInitializedScoreValues(score, loadImage(scoreId))
+            }
+        }
     }
 
     /**
@@ -535,8 +544,10 @@ object ScoreManager {
 
     /**
      * Process an image, insert a pending score on success and return its ID
+     *
+     * If `collectValues` is true, start job to collect initial job values.
      */
-    suspend fun insertPendingScoreFromImage(bitmap: Bitmap, screen: GameScreen, playerIndex: Int, playedAt: Instant, features: ImageFeatures? = null): Result<Long> {
+    suspend fun insertPendingScoreFromImage(bitmap: Bitmap, screen: GameScreen, playerIndex: Int, playedAt: Instant, features: ImageFeatures? = null, collectValues: Boolean = true): Result<Long> {
         return withContext(Dispatchers.Default) {
             val processingStartTime = System.currentTimeMillis()
             Log.i(TAG, "Processing picture ${bitmap.width}x${bitmap.height}")
@@ -554,8 +565,10 @@ object ScoreManager {
                 // Insert empty `scoreValues` and collect initial values in background.
                 // Note: this waits for the insertion to be complete before navigating
                 val id = ScoreManager.insertPending(playedAt, screen, playerIndex, mapOf(), matToBitmap(warped))
-                @Suppress("DeferredResultUnused")
-                startInitialScoreJob(id, warped, screen, playerIndex)
+                if (collectValues) {
+                    @Suppress("DeferredResultUnused")
+                    startInitialScoreJob(id, warped, screen, playerIndex)
+                }
 
                 return@withContext Result.success(id)
 
@@ -566,14 +579,14 @@ object ScoreManager {
     }
 
     /**
-     * Add job to collect initial score values
+     * Add job to collect initial score values in background.
      */
     private fun startInitialScoreJob(scoreId: Long, mat: Mat, screen: GameScreen, playerIndex: Int): Deferred<PlayerScoreValues> {
         Log.i(TAG, "Start background job to initialize values of score ${scoreId}")
         require(playerIndex >= 0 && playerIndex < screen.playerCount) {
             "Invalid player index ${playerIndex} for screen ${screen}"
         }
-        val newJob = scope.async(pendingInitialScoreJobsDispatcher) {
+        val newJob = scope.async(Dispatchers.Default) {
             val scoreValues = screen.collectInitialPlayerScoreValues(mat, playerIndex)
             Log.d(TAG, "Initial values of score ${scoreId} collected, now save them")
             updateScoreValues(scoreId, scoreValues)
