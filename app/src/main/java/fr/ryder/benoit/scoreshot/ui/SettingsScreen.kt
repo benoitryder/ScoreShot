@@ -1,10 +1,13 @@
 package fr.ryder.benoit.scoreshot.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -12,24 +15,31 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -42,6 +52,7 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
 
 
 @Serializable
@@ -110,6 +121,15 @@ private fun SettingsPanel(
                 withRepository { r -> r.setScreenshotCleanupMinAge(value) }
             },
             formatValue = { UserPreferences.formatScreenshotCleanupMinAgeDays(it) },
+        )
+
+        SettingsSectionHeader("Advanced settings")
+
+        SettingsIntSliderItem(
+            title = "File capture parallelism",
+            value = prefs.fileCaptureParallelism,
+            valueRange = 1..16,
+            onValueChange = { withRepository { r -> r.setFileCaptureParallelism(it) } },
         )
     }
 }
@@ -197,16 +217,16 @@ private fun SettingsTextItem(
                     onClick = {
                         onValueChange(tempText)
                         showDialog = false
-                    }
+                    },
                 ) {
-                    Text("Save")
+                    Text("OK")
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDialog = false }) {
                     Text("Cancel")
                 }
-            }
+            },
         )
     }
 }
@@ -270,6 +290,116 @@ fun <T> SettingsChoiceItem(
             },
             onDismissRequest = { showDialog = false },
             confirmButton = {
+                TextButton(onClick = { showDialog = false }) {
+                    Text("Cancel")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+fun SettingsIntSliderItem(
+    title: String,
+    value: Int,
+    valueRange: IntRange,
+    onValueChange: (Int) -> Unit,
+) {
+    var showDialog by remember { mutableStateOf(false) }
+
+    ListItem(
+        modifier = Modifier.clickable { showDialog = true },
+        trailingContent = {
+            Text(
+                text = value.toString(),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    ) {
+        Text(title)
+    }
+
+    if (showDialog) {
+        var sliderState = rememberSliderState(
+            value = value.coerceIn(valueRange).toFloat(),
+            steps = (valueRange.count() - 2).coerceAtLeast(0),
+            trackRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
+        )
+
+        AlertDialog(
+            title = { Text(title) },
+            onDismissRequest = { showDialog = false },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        IconButton(
+                            onClick = { sliderState.value -= 1 },
+                            enabled = sliderState.value > valueRange.first,
+                        ) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Decrease")
+                        }
+
+                        Text(
+                            text = sliderState.value.toString(),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+
+                        IconButton(
+                            onClick = { sliderState.value += 1 },
+                            enabled = sliderState.value < valueRange.last,
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Increase")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Slider(
+                        modifier = Modifier.fillMaxWidth(),
+                        state = sliderState,
+                        onValueChange = { floatValue ->
+                            val offset = (floatValue - valueRange.first).roundToInt()
+                            sliderState.value = (valueRange.first + offset).coerceIn(valueRange).toFloat()
+                        },
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = valueRange.first.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = valueRange.last.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onValueChange(sliderState.value.roundToInt().coerceIn(valueRange))
+                        showDialog = false
+                    },
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
                 TextButton(onClick = { showDialog = false }) {
                     Text("Cancel")
                 }

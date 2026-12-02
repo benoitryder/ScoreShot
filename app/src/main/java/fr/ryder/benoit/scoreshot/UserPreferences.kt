@@ -33,6 +33,7 @@ import java.io.IOException
 data class UserPreferences(
     val screenshotCleanupAuto: Boolean = false,
     val screenshotCleanupMinAgeDays: Int = 30,
+    val fileCaptureParallelism: Int = 4,
 ) {
     companion object {
         val Default = UserPreferences()
@@ -77,6 +78,7 @@ class UserPreferencesRepository @Inject constructor(private val dataStore: DataS
     private object Keys {
         val SCREENSHOT_CLEANUP_AUTO = booleanPreferencesKey("screenshot_cleanup_auto")
         val SCREENSHOT_CLEANUP_MIN_AGE_DAYS = intPreferencesKey("screenshot_cleanup_min_age_days")
+        val FILE_CAPTURE_PARALLELISM = intPreferencesKey("file_capture_parallelism")
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -98,6 +100,7 @@ class UserPreferencesRepository @Inject constructor(private val dataStore: DataS
                 copy(
                     screenshotCleanupAuto = prefs[Keys.SCREENSHOT_CLEANUP_AUTO] ?: screenshotCleanupAuto,
                     screenshotCleanupMinAgeDays = prefs[Keys.SCREENSHOT_CLEANUP_MIN_AGE_DAYS] ?: screenshotCleanupMinAgeDays,
+                    fileCaptureParallelism = prefs[Keys.FILE_CAPTURE_PARALLELISM] ?: fileCaptureParallelism,
                 )
             }
         }
@@ -111,11 +114,14 @@ class UserPreferencesRepository @Inject constructor(private val dataStore: DataS
 
     fun getPrefs(): UserPreferences = flow.value
 
-    private suspend fun <T> setPreference(key: Preferences.Key<T>, value: T) {
-        dataStore.edit { prefs -> prefs[key] = value }
+    private suspend fun <T> setPreference(key: Preferences.Key<T>, value: T?) {
+        if (value != null) {
+            dataStore.edit { prefs -> prefs[key] = value }
+        }
     }
 
     suspend fun setScreenshotCleanupAuto(enabled: Boolean) = setPreference(Keys.SCREENSHOT_CLEANUP_AUTO, enabled)
-    suspend fun setScreenshotCleanupMinAge(days: Int) = setPreference(Keys.SCREENSHOT_CLEANUP_MIN_AGE_DAYS, days)
+    suspend fun setScreenshotCleanupMinAge(days: Int) = setPreference(Keys.SCREENSHOT_CLEANUP_MIN_AGE_DAYS, days.takeIf { it >= 0 })
+    suspend fun setFileCaptureParallelism(value: Int) = setPreference(Keys.FILE_CAPTURE_PARALLELISM, value.takeIf { it in 1..16 })
 }
 

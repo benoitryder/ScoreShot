@@ -126,8 +126,8 @@ object ScoreManager {
     private lateinit var prefsRepo: UserPreferencesRepository
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val pendingInitialScoreJobs = ConcurrentHashMap<Long, Deferred<PlayerScoreValues>>()
-    // Don't collect initial score jobs in parallel for smoother progress on file capture.
-    // JavaScript execution with limit to 1 thread anyway. 
+    // Limit parallelism of initial score jobs. Going fast is not really needed, and it's better to not
+    // consume many resources in background. Moreover, JavaScript execution with limit to 1 thread.
     private val pendingInitialScoreJobsDispatcher = Dispatchers.Default.limitedParallelism(1)
 
     /**
