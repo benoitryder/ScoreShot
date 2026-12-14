@@ -987,7 +987,7 @@ private fun ScoreValueField(
             onValueChange = { fieldValue = it }
         )
     } else {
-        val initialText = value?.toString() ?: ""
+        val initialText = value?.toString()?.let { choices[it] } ?: ""
         var expanded by remember { mutableStateOf(false) }
 
         ExposedDropdownMenuBox(
