@@ -945,7 +945,7 @@ private fun ScoreValueField(
         LaunchedEffect(initialText) {
             // Reset field content if value from the model changes
             if (initialText != fieldValue.text) {
-                fieldValue = fieldValue.copy(text = initialText, selection = TextRange(initialText.length))
+                fieldValue = fieldValue.copy(text = initialText, selection = TextRange(0))
             }
 
         }
@@ -967,12 +967,14 @@ private fun ScoreValueField(
                 }
         }
 
-        // Use LaunchedEffect to delay the selection after all tap processing
-        // Otherwise, selection may be canceled by tap
         var isFocused by remember { mutableStateOf(false) }
         LaunchedEffect(isFocused) {
             if (isFocused) {
+                // Delay the selection after all tap processing; otherwise, selection may be canceled by tap
                 fieldValue = fieldValue.copy(selection = TextRange(fieldValue.text.length, 0))
+            } else {
+                // Scroll to the left to display the beginning of the field value
+                fieldValue = fieldValue.copy(selection = TextRange(0, 0))
             }
         }
 
